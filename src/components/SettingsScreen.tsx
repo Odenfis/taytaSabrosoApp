@@ -1,8 +1,9 @@
 import { NumericInput } from './NumericInput';
 import { FiscalTestPanel } from './FiscalTestPanel';
+import { ElectronicInvoicingSettings } from './ElectronicInvoicingSettings';
 import { SigningKeyManagement } from './SigningKeyManagement';
 import { ThemeSelector } from './ThemeSelector';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { usePOS } from '../context/POSContext';
 import { apiClient } from '../lib/api';
 import { ThermalPrinterConfig, PrinterRole, PrinterConnectionType, CompanyId } from '../types';
@@ -38,7 +39,17 @@ export const SettingsScreen: React.FC = () => {
   const handleUpdatePrinter = updatePrinter || updateThermalPrinter;
   const handleDeletePrinter = deletePrinter || deleteThermalPrinter;
 
-  const [activeTab, setActiveTab] = useState<'empresa' | 'impresoras' | 'offline' | 'mantenimiento' | 'apariencia' | 'seguridad' | 'usuarios' | 'fiscal'>('impresoras');
+  const [activeTab, setActiveTab] = useState<'empresa' | 'impresoras' | 'offline' | 'mantenimiento' | 'apariencia' | 'seguridad' | 'usuarios' | 'fiscal' | 'facturacion'>('impresoras');
+  // La pestaña de emisión real solo aparece si el servidor la tiene habilitada.
+  const [productionServer, setProductionServer] = useState(false);
+  const firstCompanyId = companies[0]?.id;
+  useEffect(() => {
+    if (currentUser?.role !== 'Administrador' || !firstCompanyId) return;
+    let active = true;
+    apiClient.get<{ serverEnabled: boolean }>(`/fiscal-production/status?companyId=${encodeURIComponent(firstCompanyId)}`)
+      .then((s) => { if (active) setProductionServer(s.serverEnabled); }).catch(() => {});
+    return () => { active = false; };
+  }, [currentUser?.role, firstCompanyId]);
   const [isSaved, setIsSaved] = useState(false);
   const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
@@ -232,11 +243,13 @@ export const SettingsScreen: React.FC = () => {
         <button type="button" onClick={() => setActiveTab('apariencia')} aria-pressed={activeTab === 'apariencia'} className={`px-4 py-2 rounded-xl text-[13px] font-bold flex items-center gap-2 ${activeTab === 'apariencia' ? 'bg-primary-container text-on-primary-fixed' : 'text-on-surface-variant hover:bg-surface-container'}`}><span aria-hidden="true" className="material-symbols-outlined text-[18px]">palette</span>Apariencia</button>
         {currentUser?.role === 'Administrador' && <button type="button" onClick={() => setActiveTab('seguridad')} aria-pressed={activeTab === 'seguridad'} className={`px-4 py-2 rounded-xl text-[13px] font-bold flex items-center gap-2 ${activeTab === 'seguridad' ? 'bg-primary-container text-on-primary-fixed' : 'text-on-surface-variant hover:bg-surface-container'}`}><span aria-hidden="true" className="material-symbols-outlined text-[18px]">lock</span>Seguridad</button>}
         {currentUser?.role === 'Administrador' && !currentUser.companyId && !currentUser.assignedCompanyId && <button type="button" onClick={() => setActiveTab('usuarios')} aria-pressed={activeTab === 'usuarios'} className={`px-4 py-2 rounded-xl text-[13px] font-bold flex items-center gap-2 transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${activeTab === 'usuarios' ? 'bg-surface-brand-solid text-ink-on-brand shadow-sm' : 'text-ink-muted-3 hover:text-ink-strong hover:bg-panel-38'}`}><span aria-hidden="true" className="material-symbols-outlined text-[18px]">group</span>Usuarios</button>}
+        {currentUser?.role === 'Administrador' && productionServer && <button type="button" onClick={() => setActiveTab('facturacion')} aria-pressed={activeTab === 'facturacion'} className={`px-4 py-2 rounded-xl text-[13px] font-bold flex items-center gap-2 ${activeTab === 'facturacion' ? 'bg-surface-brand-solid text-ink-on-brand shadow-sm' : 'text-ink-muted-3 hover:text-ink-strong hover:bg-panel-38'}`}><span aria-hidden="true" className="material-symbols-outlined text-[18px]">receipt</span>Facturación electrónica</button>}
         {currentUser?.role === 'Administrador' && <button type="button" onClick={() => setActiveTab('fiscal')} aria-pressed={activeTab === 'fiscal'} className={`px-4 py-2 rounded-xl text-[13px] font-bold flex items-center gap-2 ${activeTab === 'fiscal' ? 'bg-surface-brand-solid text-ink-on-brand shadow-sm' : 'text-ink-muted-3 hover:text-ink-strong hover:bg-panel-38'}`}><span aria-hidden="true" className="material-symbols-outlined text-[18px]">receipt_long</span>Preparación fiscal (prueba)</button>}
       </div>
 
 
       {activeTab === 'fiscal' && currentUser?.role === 'Administrador' && <FiscalTestPanel />}
+      {activeTab === 'facturacion' && currentUser?.role === 'Administrador' && productionServer && <ElectronicInvoicingSettings />}
       {activeTab === 'usuarios' && currentUser?.role === 'Administrador' && !currentUser.companyId && !currentUser.assignedCompanyId && <UserManagement />}
       {activeTab === 'seguridad' && currentUser?.role === 'Administrador' && !currentUser.companyId && !currentUser.assignedCompanyId && <SigningKeyManagement />}
       {activeTab === 'seguridad' && currentUser?.role === 'Administrador' && <section className="rounded-2xl border border-outline-variant bg-surface-container-low p-5 space-y-4 max-w-lg">

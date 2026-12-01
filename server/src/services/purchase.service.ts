@@ -1,3 +1,4 @@
+import { lockCompanyCash, requireDrawerFunds } from '../lib/cash-lock.js';
 const roundPortion=(n:number)=>Math.round((n+Number.EPSILON)*10000)/10000;
 import { notifyInventoryAfterCommit, inventoryTransaction, requireActiveInsumos } from '../lib/inventory.js';
 import { randomUUID } from 'node:crypto';
@@ -50,6 +51,7 @@ export async function createPurchase(input: CreatePurchaseInput, actor?: Operati
   }
   const totals = input.items.length ? checkedPurchaseTotals(input.items, input.subtotal, input.igv, input.total) : null;
   return inventoryTransaction(async (tx) => {
+    await lockCompanyCash(tx, input.companyId);
     const { items, ...data } = input;
     const { time, date, utc } = nowParts();
 
@@ -188,6 +190,7 @@ export async function createPurchase(input: CreatePurchaseInput, actor?: Operati
     const companyShift = await tx.companyShift.findUnique({ where: { companyId: purchase.companyId } });
     const currentShift = companyShift?.currentShift ?? 'Día';
 
+    if (purchase.paidFromCash && !actor?.offline) await requireDrawerFunds(tx,purchase.companyId,purchase.total);
     if (purchase.paidFromCash) {
       const paymentTx = await tx.transaction.create({
         data: {

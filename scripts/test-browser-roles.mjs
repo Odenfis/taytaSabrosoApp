@@ -74,16 +74,26 @@ try {
     }
     const cash = await prisma.customPaymentMethod.create({data:{id:randomUUID(),companyId:company.id,name:'Efectivo jornada',category:'Efectivo',icon:'payments'}});
     const dish = await prisma.product.create({data:{id:randomUUID(),companyId:company.id,name:'Plato jornada',description:'',image:'',category:'platos',price:10,available:true}});
+    await prisma.table.create({data:{id:randomUUID(),companyId:company.id,number:'QR-' + randomUUID().slice(0,8),capacity:1,zone:'Barra',status:'libre'}});
+    const quick = await call(operators.Cajero.token,'POST','/operations/orders/quick-bar',{companyId:company.id,zone:'Barra',clientOpId:randomUUID()});
+    assert.equal(quick.status,201,JSON.stringify(quick.body));
+    const quickAdded = await call(operators.Cajero.token,'POST',`/operations/orders/${quick.body.id}/items`,{productId:dish.id,quantity:1});
+    assert.equal(quickAdded.status,201,JSON.stringify(quickAdded.body));
+    assert.equal((await call(operators.Cajero.token,'DELETE',`/operations/orders/${quick.body.id}/items/${quickAdded.body.items[0].id}?clientOpId=${randomUUID()}`)).status,200);
     for (const split of [false,true]) {
       const table = await prisma.table.create({data:{id:randomUUID(),companyId:company.id,number:'JORNADA-' + split,capacity:4,zone:'Primer Piso'}});
       const mozo = operators.Mesero, cajera = operators.Cajero;
-      const opened = await call(mozo.token,'POST','/operations/orders/open',{tableId:table.id,clientOpId:randomUUID()});
+      const opened = await call((split ? mozo : cajera).token,'POST','/operations/orders/open',{tableId:table.id,clientOpId:randomUUID()});
       assert.equal(opened.status,201,JSON.stringify(opened.body));
       const orderId = opened.body.id;
-      const added = await call(mozo.token,'POST',`/operations/orders/${orderId}/items`,{productId:dish.id,quantity:2});
+      const added = await call(cajera.token,'POST',`/operations/orders/${orderId}/items`,{productId:dish.id,quantity:2});
       assert.equal(added.status,201,JSON.stringify(added.body));
-      assert.equal((await call(mozo.token,'POST',`/operations/orders/${orderId}/send-to-kitchen`,{clientOpId:randomUUID()})).status,200);
-      assert.equal((await call(mozo.token,'POST',`/operations/tables/${table.id}/por-cobrar`,{})).status,200);
+      const lineId = added.body.items[0].id;
+      assert.equal((await call(cajera.token,'PATCH',`/operations/orders/${orderId}/items/${lineId}/notes`,{notes:'Sin sal'})).status,200);
+      assert.equal((await call(cajera.token,'PATCH',`/operations/orders/${orderId}/items/${lineId}/quantity`,{delta:1,clientOpId:randomUUID()})).status,200);
+      assert.equal((await call(cajera.token,'PATCH',`/operations/orders/${orderId}/items/${lineId}/quantity`,{delta:-1,clientOpId:randomUUID()})).status,200);
+      assert.equal((await call(cajera.token,'POST',`/operations/orders/${orderId}/send-to-kitchen`,{clientOpId:randomUUID()})).status,200);
+      assert.equal((await call(cajera.token,'POST',`/operations/tables/${table.id}/por-cobrar`,{})).status,200);
       if (split) {
         const item = await prisma.orderItem.findFirstOrThrow({where:{orderId}});
         const divided = await call(cajera.token,'POST',`/operations/orders/${orderId}/bills`,{clientOpId:randomUUID(),bills:[1,2].map(i=>({id:randomUUID(),label:'Persona '+i,documentType:'ticket',recipientName:'Receptor '+i,items:[{orderItemId:item.id,quantity:1}]}))});
@@ -138,6 +148,12 @@ try {
   const consultOrder = await call(manager.session.token, 'POST', '/operations/orders/open', { tableId: consultTable, clientOpId: randomUUID() });
   await call(manager.session.token, 'POST', `/operations/orders/${consultOrder.body.id}/items`, { productId: product.id, quantity: 1 });
   await call(manager.session.token, 'POST', `/operations/orders/${consultOrder.body.id}/send-to-kitchen`, { clientOpId: randomUUID() });
+  const visualTable = randomUUID();
+  await prisma.table.create({data:{id:visualTable,companyId:'el-tayta',number:'ROL-VISUAL',capacity:4,zone:'Primer Piso'}});
+  const visualOpen = await call(waiter.session.token,'POST','/operations/orders/open',{tableId:visualTable,clientOpId:randomUUID()});
+  assert.equal(visualOpen.status,201);
+  assert.equal((await call(waiter.session.token,'POST',`/operations/orders/${visualOpen.body.id}/items`,{productId:product.id,quantity:2})).status,201);
+  assert.equal((await call(waiter.session.token,'POST',`/operations/orders/${visualOpen.body.id}/send-to-kitchen`,{clientOpId:randomUUID()})).status,200);
   const movement = await call(cashier.session.token, 'POST', '/operations/transactions', { companyId: 'el-tayta', type: 'INGRESO', description: 'Roles test cash', amount: 1, isIncome: true, clientOpId: randomUUID() }); assert.equal(movement.status, 201, JSON.stringify(movement.body));
   await new Promise(resolve => setTimeout(resolve, 200));
   assert.ok(events.get('Cajero').some(e => e.event === 'transaction:changed'));
@@ -151,8 +167,9 @@ try {
   const stale = await call(root.token, 'PATCH', '/users/' + waiter.user.id, { name: waiter.user.name, role: waiter.role, companyId: 'el-tayta', isActive: true, expectedVersion: waiter.user.version }); assert.equal(stale.status, 409);
   console.log('PASS: user HTTP validation, audit, version conflict, revoked HTTP session and live socket; waiter does not receive cash events.');
 
+  const visualBank = await prisma.bankAccount.create({data:{id:randomUUID(),companyId:'el-tayta',bankName:'BBVA',accountNumber:'PRUEBA',accountType:'Ahorros',currency:'PEN',holderName:'Prueba',alias:'Banco prueba visual',currentBalance:0}});
   for (const [name,category] of [['Plin BBVA','Billetera Digital'],['POS Niubiz','Tarjeta'],['Transferencia BCP','Transferencia Bancaria'],['Yape BCP','Billetera Digital']]) {
-    await prisma.customPaymentMethod.create({data:{id:randomUUID(),companyId:'el-tayta',name,category,icon:'payments'}});
+    await prisma.customPaymentMethod.create({data:{id:randomUUID(),companyId:'el-tayta',name,category,icon:'payments',bankAccountId:name === 'Plin BBVA' ? visualBank.id : null,requiresReferenceNumber:name === 'Plin BBVA'}});
   }
   // Persistent Chrome profiles: pending close survives a complete browser restart.
   const opts = { executablePath: process.env.CHROME_EXECUTABLE || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, viewport: { width: 1440, height: 1000 } };
@@ -264,6 +281,83 @@ try {
     await page.locator('#btn-logout').waitFor();
     if (account === admin) await page.locator('#btn-switch-tayta').click();
     await page.getByText('ROL-3', { exact: true }).waitFor();
+    if (account === admin) {
+      await page.getByRole('button',{name:/Sobres de ahorro/}).click();
+      await page.getByRole('button',{name:'Crear sobre'}).click();
+      await page.getByLabel('Nombre del sobre').fill('Reserva de prueba');
+      await page.getByLabel('Saldo inicial').fill('1.25');
+      await page.getByLabel('Motivo').fill('Conteo inicial');
+      await page.getByRole('button',{name:'Guardar apertura'}).click();
+      await page.getByText('Movimiento registrado.').waitFor();
+      await page.getByRole('button',{name:'Transferencia interna'}).click();
+      await page.getByLabel('Origen',{exact:true}).selectOption({label:'Reserva de prueba'});
+      await page.getByLabel('Importe').fill('0.25');
+      await page.getByLabel('Motivo').fill('Retorno a caja');
+      await page.route('**/api/envelopes/transfer?*', async route => {
+        const receipt = await route.fetch();
+        assert.equal(receipt.status(), 200);
+        await route.abort('failed');
+      }, {times:1});
+      await page.getByRole('button',{name:'Registrar transferencia'}).click();
+      const verify = page.getByRole('button',{name:'Verificar movimiento'});
+      await verify.waitFor();
+      await context.setOffline(true);
+      await page.getByText(/Sin conexión\./).last().waitFor();
+      assert.ok(await verify.isDisabled());
+      await context.setOffline(false);
+      await verify.click();
+      await page.getByText(/Reserva de prueba → Caja general/).waitFor();
+      const longName = 'Reserva para servicios del restaurante '.repeat(2).trim();
+      await page.getByRole('button',{name:'Renombrar'}).first().click();
+      const rename = page.getByLabel('Nombre',{exact:true});
+      await rename.fill(longName);
+      await rename.press('Tab');
+      await page.keyboard.press('Enter');
+      await page.getByText(longName,{exact:true}).first().waitFor();
+      const envelopes = page.locator('section').filter({has:page.getByRole('heading',{name:'Mis sobres'})});
+      await envelopes.getByText('S/ 1.00',{exact:true}).waitFor();
+      for (const [name,amount] of [['Sobre vacío','0'],['Reserva acumulada','12345678.90']]) {
+        await page.getByRole('button',{name:'Crear sobre'}).click();
+        await page.getByLabel('Nombre del sobre').fill(name);
+        await page.getByLabel('Saldo inicial').fill(amount);
+        await page.getByLabel('Motivo').fill('Prueba de presentación');
+        await page.getByRole('button',{name:'Guardar apertura'}).click();
+        await envelopes.getByText(name,{exact:true}).waitFor();
+      }
+      await envelopes.getByText('Sobre vacío',{exact:true}).locator('xpath=../../..').getByRole('button',{name:'Desactivar'}).click();
+      await envelopes.getByText('Sobre vacío · Inactivo',{exact:true}).waitFor();
+      for (const theme of ['light','dark']) {
+        for (const [width,height,zoom] of [[1366,768,1],[1920,1080,1],[390,844,1],[1366,768,2]]) {
+          await page.setViewportSize({width,height});
+          await page.evaluate(({theme,zoom})=>{
+            document.documentElement.setAttribute('data-theme',theme);
+            document.documentElement.style.zoom=String(zoom);
+          },{theme,zoom});
+          await page.getByRole('button',{name:'Crear sobre'}).focus();
+          await page.keyboard.press('Enter');
+          const balances = await envelopes.locator('dl').evaluateAll(list => list.map(dl => {
+            const box = dl.parentElement.getBoundingClientRect();
+            const amount = dl.querySelector('dd').getBoundingClientRect();
+            const name = dl.previousElementSibling.getBoundingClientRect();
+            return {text:dl.querySelector('dd').textContent, fits:amount.left >= box.left-1 && amount.right <= box.right+1,
+              aligned:amount.left >= name.right-1 || (dl.getBoundingClientRect().top >= name.bottom-1 && Math.abs(amount.left-name.left)<1)};
+          }));
+          assert.deepEqual(balances.map(b=>b.text).sort(),['S/ 0.00','S/ 1.00','S/ 12345678.90']);
+          assert.ok(balances.every(b=>b.fits && b.aligned),JSON.stringify(balances));
+          const form=page.locator('form').filter({has:page.getByLabel('Nombre del sobre')});
+          const layout=await form.evaluate(el=>{
+            const main=el.closest('main');
+            const field=el.querySelector('[name=reason]').getBoundingClientRect();
+            const button=el.querySelector('button').getBoundingClientRect();
+            return {gap:button.top-field.bottom,height:button.height,overflow:main.scrollWidth-main.clientWidth};
+          });
+          assert.ok(layout.gap>=16*zoom-1 && layout.height>=40*zoom-1 && layout.overflow<=1,JSON.stringify(layout));
+        }
+      }
+      await page.evaluate(()=>document.documentElement.style.zoom='');
+      await page.setViewportSize({width:1440,height:1000});
+      await page.getByRole('button',{name:/Mesas & POS/}).click();
+    }
     const content = await page.locator('body').innerText();
     if (account !== admin) {
       assert.ok(!content.includes('Food Cost')); assert.ok(!content.includes('Cuentas & Bancos')); assert.ok(!content.includes('Reportes & Métricas'));
@@ -279,13 +373,15 @@ try {
       await page.getByText('ROL-3', { exact: true }).click();
       await page.getByRole('button', { name: 'Marcar por cobrar' }).waitFor();
     } else if (account === cashier) {
-      // A por-cobrar table opens payment directly. Go back to inspect read-only order.
+      // A por-cobrar table opens payment directly. Inspect another active order.
       await page.getByRole('button', { name: /Mesas & POS/ }).click();
       await page.getByText('ROL-CONSULTA', { exact: true }).click();
       await page.getByText('Comanda Actual', { exact: true }).waitFor();
-      assert.equal(await page.getByTitle('Aumentar', { exact: true }).count(), 0);
-      assert.equal(await page.getByTitle('Disminuir', { exact: true }).count(), 0);
-      assert.equal(await page.locator('#btn-send-to-kitchen').count(), 0);
+      assert.equal(await page.getByTitle('Aumentar', { exact: true }).count(), 1);
+      assert.equal(await page.getByTitle('Disminuir', { exact: true }).count(), 1);
+      assert.equal(await page.locator('#btn-send-to-kitchen').count(), 1);
+      assert.equal(await page.getByRole('button', {name:'Agregar Plato Roles'}).isEnabled(), true);
+      assert.ok((await page.locator('#order-taking-screen header').innerText()).includes('Atendido por:'));
       await page.locator('#btn-proceed-to-payment').click();
       const pendingId = randomUUID();
       await page.evaluate(({ orderId, pendingId }) => {
@@ -294,7 +390,6 @@ try {
       }, { orderId: consultOrder.body.id, pendingId });
       await page.reload();
       await page.getByText('ROL-CONSULTA', { exact: true }).click();
-      await page.locator('#btn-proceed-to-payment').click();
       await page.getByRole('button', { name: 'Confirmar reparto', exact: true }).waitFor();
       assert.equal(await page.getByRole('button', { name: 'Confirmar reparto', exact: true }).isDisabled(), true);
       assert.ok(!(await page.locator('body').innerText()).includes('LEGACY-PRIVATE-RECIPIENT'));
@@ -302,6 +397,37 @@ try {
       assert.equal(retained[0].authorId, 'another-user'); assert.equal(retained[0].deviceId, 'another-device');
       await page.evaluate(() => localStorage.removeItem('ts_pending_queue_v2'));
       console.log('PASS: foreign pending diner account blocks collection; legacy recipient cache is not displayed and original authorship is retained.');
+      await page.reload();
+      await page.getByText('ROL-VISUAL', {exact:true}).click();
+      await page.locator('#btn-proceed-to-payment').click();
+      await page.locator('div.fixed').filter({has:page.locator('#receipt-paper')}).locator('button').first().click();
+      await page.getByRole('switch').click();
+      const first = page.getByRole('button', {name:/Comensal 1.*Seleccionado/});
+      await first.waitFor();
+      assert.equal(await first.getAttribute('aria-pressed'),'true');
+      await page.getByRole('button',{name:'Quitar una unidad de Plato Roles'}).click();
+      await page.getByRole('button',{name:/Comensal 2/}).click();
+      await page.getByText('1 disponible', {exact:true}).waitFor();
+      for (const theme of ['light','dark']) {
+        await page.evaluate(theme => document.documentElement.setAttribute('data-theme',theme),theme);
+        await page.screenshot({path:`/tmp/cuentas-reparto-${theme}.png`});
+      }
+      await page.getByRole('button',{name:'Añadir una unidad de Plato Roles'}).click();
+      await page.getByText('Sin unidades disponibles', {exact:false}).waitFor();
+      await page.getByRole('button',{name:'Confirmar reparto'}).click();
+      await page.getByRole('heading',{name:/Cuentas de la mesa/}).waitFor();
+      assert.equal(await page.getByRole('button',{name:/Seleccionado/}).first().getAttribute('aria-pressed'),'true');
+      for (const theme of ['light','dark']) {
+        await page.evaluate(theme => document.documentElement.setAttribute('data-theme',theme),theme);
+        await page.screenshot({path:`/tmp/cuentas-cobro-${theme}.png`});
+      }
+      await page.getByRole('button',{name:/Plin BBVA/}).click();
+      await page.getByPlaceholder('Ej. OP-948102 o 6 dígitos de Yape/Plin').fill('OP-948102');
+      await page.getByRole('button',{name:/Registrar abono/}).click();
+      const receiptDialog = page.getByRole('dialog',{name:'Ticket interno'});
+      await receiptDialog.getByText('Ref. OP-948102').waitFor();
+      await receiptDialog.getByRole('button',{name:'Cerrar ticket'}).click();
+      console.log('PASS: reparto visual claro/oscuro, selección, disponibilidad y abono con referencia.');
       await page.getByRole('button', { name: /Mesas & POS/ }).click();
       await page.getByRole('button', { name: /Libro de Caja/ }).click();
       assert.equal(await page.getByText('Saldo en Bancos', { exact: true }).count(), 0);

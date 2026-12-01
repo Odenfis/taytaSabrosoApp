@@ -3,6 +3,7 @@ import React, { useState, useMemo } from 'react';
 import { usePOS } from '../context/POSContext';
 import { ProductCategory, Product, OrderItem } from '../types';
 import { ItemNotesModal } from './ItemNotesModal';
+import { igvRateLabel } from '../lib/orderTotals';
 
 export const OrderTakingScreen: React.FC = () => {
   const can = usePermission();
@@ -24,7 +25,7 @@ export const OrderTakingScreen: React.FC = () => {
     currentUser,
   } = usePOS();
 
-  const [selectedCategory, setSelectedCategory] = useState<ProductCategory | 'todos'>('platos');
+  const [selectedCategory, setSelectedCategory] = useState<ProductCategory | 'todos'>('todos');
   const [searchQuery, setSearchQuery] = useState('');
   const [editingNoteItem, setEditingNoteItem] = useState<{ id: string; name: string; notes: string } | null>(null);
   const [isDispatchingKitchen, setIsDispatchingKitchen] = useState(false);
@@ -85,7 +86,7 @@ export const OrderTakingScreen: React.FC = () => {
               </span>
             </h1>
             <p className="text-[12px] text-ink-muted-5">
-              {currentTable?.waiter || currentUser?.name || 'Carlos M.'} (Mesero)
+              Atendido por: {currentTable?.waiter || currentUser?.name || 'Sin asignar'}
             </p>
           </div>
         </div>
@@ -326,7 +327,7 @@ export const OrderTakingScreen: React.FC = () => {
                 <span>S/ {(currentOrder?.subtotal || 0).toFixed(2)}</span>
               </div>
               <div className="flex justify-between text-ink-muted-2">
-                <span>IGV incluido (18%)</span>
+                <span>IGV incluido ({igvRateLabel({ subtotal: currentOrder?.subtotal || 0, igv: currentOrder?.igv || 0 })})</span>
                 <span>S/ {(currentOrder?.igv || 0).toFixed(2)}</span>
               </div>
               <div className="flex justify-between text-[18px] font-bold text-ink-body pt-2 border-t border-edge-outline-2">

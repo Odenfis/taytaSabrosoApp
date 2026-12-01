@@ -166,11 +166,12 @@ export type TransactionType =
   | 'Venta (Mesa)'
   | 'Venta (Barra)'
   | 'Pago Proveedor'
+  | 'Adelanto a trabajador'
   | 'Caja Chica'
   | 'Retiro de Caja'
   | 'Ingreso Extra'
   | 'Ajuste de Saldo'
-  | 'Reclasificación de Pago';
+  | 'Reclasificación de Pago' | 'Transferencia interna';
 
 export type PaymentMethod = 'Efectivo' | 'Tarjeta' | 'Yape / Plin';
 
@@ -190,6 +191,9 @@ export interface Transaction {
   bankAccountAlias?: string;
   shift?: ShiftType;
   referenceNumber?: string;
+  employeeDni?: string;
+  employeeName?: string;
+  employeeNameSource?: 'consulta' | 'manual';
   tableNumber?: string;
   orderId?: string;
   dinerBillId?: string;
@@ -216,6 +220,7 @@ export type ScreenType =
   | 'recetas'
   | 'ratios'
   | 'movimientos'
+  | 'sobres'
   | 'bancos'
   | 'reportes'
   | 'configuracion';

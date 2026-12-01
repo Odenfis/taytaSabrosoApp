@@ -1,5 +1,5 @@
 import { Order } from '../types';
-import { isHistoricalAdditiveOrder } from './orderTotals';
+import { igvRateLabel, isHistoricalAdditiveOrder } from './orderTotals';
 
 // Generación gráfica del voucher (estilo rollo térmico de 80mm) sin dependencias.
 // El ticket se dibuja en un <canvas> y se exporta como PNG para compartir
@@ -79,7 +79,7 @@ export function buildVoucherLines(order: Order, header: VoucherHeader, isPaid: b
 
   // Totales
   lines.push({ text: `${isHistoricalAdditiveOrder(order) ? 'Subtotal' : 'Subtotal sin IGV'}:  S/ ${order.subtotal.toFixed(2)}`, lineGap: 2, size: 11 });
-  lines.push({ text: `${isHistoricalAdditiveOrder(order) ? 'I.G.V. 18%' : 'IGV incluido 18%'}:  S/ ${order.igv.toFixed(2)}`, lineGap: 0, size: 11 });
+  lines.push({ text: `${isHistoricalAdditiveOrder(order) ? 'I.G.V. 18%' : `IGV incluido ${igvRateLabel(order)}`}:  S/ ${order.igv.toFixed(2)}`, lineGap: 0, size: 11 });
   lines.push({ text: `TOTAL:  S/ ${order.total.toFixed(2)}`, lineGap: 6, bold: true, size: 13 });
   if (isPaid) {
     if (order.amountReceived && order.amountReceived > 0) {

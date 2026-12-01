@@ -4,6 +4,7 @@ import { prisma } from './lib/prisma.js';
 import { initRealtime } from './lib/realtime.js';
 import { validateConfig } from './lib/config.js';
 import { createServer } from 'node:http';
+import { startFiscalEmissionWorker } from './services/fiscal-emission.service.js';
 
 async function bootstrap() {
   const { port } = validateConfig();
@@ -16,11 +17,13 @@ async function bootstrap() {
     httpServer.listen(port, resolve);
   });
   console.log(`✅ Tayta & Sabroso API escuchando en http://localhost:${port}`);
+  const stopFiscalEmission = startFiscalEmissionWorker();
 
   let shuttingDown = false;
   const shutdown = () => {
     if (shuttingDown) return;
     shuttingDown = true;
+    stopFiscalEmission();
     const timeout = setTimeout(() => process.exit(1), 10000);
     timeout.unref();
     realtime.close(() => {

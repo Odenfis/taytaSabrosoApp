@@ -4,10 +4,26 @@ import { hasPermission } from './permissions.js';
 import { AppError } from './utils.js';
 
 /** Inventario explícito para las rutas autenticadas. No activa middleware por sí solo. */
-type RouteGroup = 'catalogs' | 'operations' | 'reports' | 'sync' | 'users' | 'fiscal' | 'transformations';
+type RouteGroup = 'catalogs' | 'operations' | 'reports' | 'sync' | 'users' | 'fiscal' | 'transformations' | 'envelopes' | 'fiscal-production';
 export type RoutePermission = { group: RouteGroup; method: 'GET' | 'POST' | 'PATCH' | 'DELETE'; path: string; permission: PosPermission };
 const route = (group: RouteGroup, method: RoutePermission['method'], path: string, permission: PosPermission): RoutePermission => ({ group, method, path, permission });
 export const ROUTE_PERMISSIONS: readonly RoutePermission[] = [
+  route('fiscal-production', 'GET', '/status', 'payments.read'),
+  route('fiscal-production', 'GET', '/profile', 'security.manage'),
+  route('fiscal-production', 'PATCH', '/profile', 'security.manage'),
+  route('fiscal-production', 'POST', '/enabled', 'security.manage'),
+  route('fiscal-production', 'GET', '/source', 'payments.read'),
+  route('fiscal-production', 'PATCH', '/intent', 'payments.collect'),
+  route('fiscal-production', 'GET', '/documents', 'payments.read'),
+  route('fiscal-production', 'POST', '/documents', 'payments.collect'),
+  route('fiscal-production', 'GET', '/pending', 'payments.read'),
+  route('fiscal-production', 'POST', '/documents/:id/credit-note', 'security.manage'),
+  route('fiscal-production', 'POST', '/documents/:id/correction', 'fiscal.correct'),
+  route('envelopes','GET','/summary','envelopes.manage'),
+  route('envelopes','GET','/history','envelopes.manage'),
+  route('envelopes','POST','/open','envelopes.manage'),
+  route('envelopes','POST','/transfer','envelopes.manage'),
+  route('envelopes','PATCH','/:id','envelopes.manage'),
   route('transformations', 'GET', '/templates', 'inventory.read'),
   route('transformations', 'POST', '/templates', 'inventory.manage'),
   route('transformations', 'POST', '/templates/:id/delete', 'inventory.manage'),
@@ -87,12 +103,14 @@ export const ROUTE_PERMISSIONS: readonly RoutePermission[] = [
   route('operations', 'GET', '/shifts/records', 'cash.read'),
   route('operations', 'POST', '/shifts/switch', 'cash.close'),
   route('operations', 'GET', '/transactions', 'cash.read'),
+  route('operations', 'GET', '/manual-bank-accounts', 'cash.manual'),
   route('operations', 'GET', '/payment-summary', 'cash.read'),
   route('operations', 'GET', '/transactions/:id/corrections', 'payments.correct'),
   route('operations', 'POST', '/transactions/:id/corrections', 'payments.correct'),
   route('operations', 'POST', '/transactions', 'cash.manual'),
   route('reports', 'GET', '/reports/ratios', 'reports.financial'),
   route('reports', 'GET', '/reports/summary', 'reports.financial'),
+  route('reports', 'GET', '/reports/employee-advances', 'reports.financial'),
   route('sync', 'GET', '/client-ops', 'security.manage'),
   route('sync', 'GET', '/signing-keys', 'security.manage'),
   route('sync', 'POST', '/signing-keys', 'company.read'),

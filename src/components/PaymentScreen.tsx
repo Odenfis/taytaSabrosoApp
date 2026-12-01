@@ -1,3 +1,4 @@
+import { ElectronicReceiptPanel } from './ElectronicReceiptPanel';
 import { NumericInput } from './NumericInput';
 import { FiscalDocumentActions } from './FiscalDocumentActions';
 import { orderNeedsOfflineReview } from '../lib/offlineAuthorization';
@@ -9,6 +10,7 @@ import { usePOS } from '../context/POSContext';
 import { CustomPaymentMethod } from '../types';
 import { SplitBillsPanel } from './SplitBillsPanel';
 import { apiClient } from '../lib/api';
+import { igvRateLabel } from '../lib/orderTotals';
 
 export const PaymentScreen: React.FC = () => {
   const {
@@ -221,7 +223,7 @@ export const PaymentScreen: React.FC = () => {
               <span>S/ {currentOrder.subtotal.toFixed(2)}</span>
             </div>
             <div className="flex justify-between text-[13px] text-ink-muted-2">
-              <span>IGV incluido (18%):</span>
+              <span>IGV incluido ({igvRateLabel(currentOrder)}):</span>
               <span>S/ {currentOrder.igv.toFixed(2)}</span>
             </div>
             <div className="flex justify-between text-[18px] font-black text-ink-gold pt-2 border-t border-edge-outline-5">
@@ -411,6 +413,7 @@ export const PaymentScreen: React.FC = () => {
           </div>
 
           <FiscalDocumentActions companyId={currentOrder.companyId} orderId={currentOrder.id} paid={false} />
+          <ElectronicReceiptPanel companyId={currentOrder.companyId} orderId={currentOrder.id} paid={false} total={currentOrder.total} />
           {/* Confirm Payment Button */}
           <div className="pt-4 border-t border-edge-outline-2">
             {pendingReview && <p role="alert" className="text-sm text-ink-warning-2">Esta mesa tiene operaciones pendientes que requieren conciliación antes de otro cobro.</p>}{details.error && <p id="payment-validation" role="status" className="mb-3 text-[12px] text-ink-danger">{details.error}</p>}

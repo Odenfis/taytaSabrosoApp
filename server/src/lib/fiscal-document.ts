@@ -21,15 +21,8 @@ export function fiscalCents(value: number): number {
   if (Math.abs(value * 100 - cents) > 1e-7 || !Number.isSafeInteger(cents)) throw new Error('El importe fiscal debe tener máximo dos decimales.');
   return cents;
 }
-/** Desglose provisional para ventas gravadas a la tasa actual del POS. */
-export function fiscalTaxIncluded(total: number): { total: number; subtotal: number; igv: number } {
-  const cents = fiscalCents(total);
-  const base = Math.round(cents / 1.18);
-  return { total: cents, subtotal: base, igv: cents - base };
-}
-
 /** Tasas en centésimas de punto porcentual: 1050 equivale a 10,50 %. */
-export type FiscalTaxLine = { description: string; quantity: number; unitPriceCents: number };
+export type FiscalTaxLine = { description: string; quantity: number; unitPriceCents: number; code?: string };
 export type FiscalCalculatedLine = FiscalTaxLine & { totalCents: number; baseCents: number; taxCents: number };
 export type FiscalCalculation = { rateBasisPoints: number; lines: FiscalCalculatedLine[]; totalCents: number; baseCents: number; taxCents: number };
 
@@ -46,6 +39,7 @@ export function calculateFiscalLines(lines: readonly FiscalTaxLine[], rateBasisP
     if (!line.description.trim() || line.description.length > 500) throw new Error('Descripción fiscal inválida.');
     if (!Number.isSafeInteger(line.quantity) || line.quantity <= 0 || line.quantity > 1_000_000) throw new Error('Cantidad fiscal inválida.');
     if (!Number.isSafeInteger(line.unitPriceCents) || line.unitPriceCents < 0) throw new Error('Precio fiscal inválido.');
+    if (line.code !== undefined && !/^[-A-Za-z0-9_.]{1,30}$/.test(line.code)) throw new Error('Código de producto inválido.');
     const total = BigInt(line.unitPriceCents) * BigInt(line.quantity);
     if (total > 999_999_999_999n) throw new Error('Importe fiscal excede el límite.');
     const base = (total * 10000n + divisor / 2n) / divisor;

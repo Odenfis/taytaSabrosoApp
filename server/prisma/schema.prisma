@@ -26,11 +26,14 @@ datasource db {
 // ============================ TENANCY ============================
 
 model Company {
+  cashEnvelopes             CashEnvelope[]
   transformationTemplates TransformationTemplate[]
   transformationExecutions TransformationExecution[]
   fiscalProfile FiscalProfile?
   fiscalIntents FiscalTestIntent[]
   fiscalDocuments FiscalTestDocument[]
+  productionFiscalDocuments FiscalDocument[]
+  fiscalProductionProfile   FiscalProductionProfile?
   id          String @id @db.NVarChar(36)
   name        String @map("nombre") @db.NVarChar(200)
   tradeName   String @map("nombre_comercial") @db.NVarChar(120)
@@ -266,6 +269,7 @@ model Product {
 model Order {
   fiscalIntents FiscalTestIntent[]
   fiscalDocuments FiscalTestDocument[]
+  productionFiscalDocuments FiscalDocument[]
   id             String    @id @db.NVarChar(36)
   companyId      String    @map("empresa_id") @db.NVarChar(36)
   ticketNumber   String    @map("numero_ticket") @db.NVarChar(30)
@@ -327,6 +331,7 @@ model OrderItem {
 model DinerBill {
   fiscalIntents FiscalTestIntent[]
   fiscalDocuments FiscalTestDocument[]
+  productionFiscalDocuments FiscalDocument[]
   id             String   @id @db.NVarChar(36)
   orderId        String   @map("pedido_id") @db.NVarChar(36)
   companyId      String   @map("empresa_id") @db.NVarChar(36)
@@ -382,6 +387,9 @@ model Transaction {
   bankAccountAlias      String?  @map("alias_cuenta_bancaria") @db.NVarChar(200)
   shift                 String?  @map("turno") @db.NVarChar(10) // Día | Noche
   referenceNumber       String?  @map("numero_referencia") @db.NVarChar(100)
+  employeeDni           String?  @map("trabajador_dni") @db.NVarChar(8)
+  employeeName          String?  @map("trabajador_nombre") @db.NVarChar(200)
+  employeeNameSource    String?  @map("trabajador_origen_nombre") @db.NVarChar(20)
   tableNumber           String?  @map("numero_mesa") @db.NVarChar(20)
   orderId               String?  @map("pedido_id") @db.NVarChar(36)
   dinerBillId            String?  @map("cuenta_comensal_id") @db.NVarChar(36)
@@ -405,6 +413,7 @@ model Transaction {
   @@index([orderId])
   @@index([bankAccountId])
   @@index([purchaseId])
+  @@index([companyId, employeeDni, timestamp])
   @@map("transacciones")
 }
 
@@ -771,12 +780,14 @@ model ClientOp {
   @@index([actorUserId, createdAt])
   @@map("operaciones_cliente")
 }
+
 // Recibos sin FK: sobreviven a la eliminación física de un borrador.
 model OrderOperationResult {
   id String @id @db.NVarChar(100)
   orderId String? @map("pedido_id") @db.NVarChar(36)
   result String @map("resultado") @db.NVarChar(Max)
   createdAt DateTime @default(now()) @map("creado_utc") @db.DateTime2
+
   @@index([orderId])
   @@map("resultados_pedidos")
 }
@@ -789,6 +800,7 @@ model FiscalProfile {
   updatedAt DateTime @updatedAt @db.DateTime2
   company Company @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 }
+
 model FiscalTestDocument {
   id String @id @db.NVarChar(36)
   companyId String @db.NVarChar(36)
@@ -811,8 +823,59 @@ model FiscalTestDocument {
   company Company @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   order Order @relation(fields: [orderId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   bill DinerBill? @relation(fields: [billId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
   @@unique([companyId, number])
   @@index([companyId, createdAt])
+}
+
+// Producción SUNAT. Separado de las tablas de prueba; nunca comparte numeración con ellas.
+model FiscalProductionProfile {
+  companyId     String   @id @db.NVarChar(36)
+  version       Int      @default(1)
+  enabled       Boolean  @default(false)
+  // Desde este momento (último encendido) el POS emite; antes emitía el sistema anterior.
+  enabledAt     DateTime? @db.DateTime2
+  configuration String   @db.NVarChar(Max)
+  updatedAt     DateTime @updatedAt @db.DateTime2
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+// Comprobante real: snapshot inmutable, XML firmado y CDR. Nunca se borra.
+model FiscalDocument {
+  id              String           @id @db.NVarChar(36)
+  companyId       String           @db.NVarChar(36)
+  orderId         String           @db.NVarChar(36)
+  billId          String?          @db.NVarChar(36)
+  sourceKey       String           @unique @db.NVarChar(100)
+  requestKey      String           @unique @db.NVarChar(36)
+  requestHash     String           @db.NVarChar(64)
+  number          String           @db.NVarChar(30)
+  documentType    String           @db.NVarChar(10)
+  issueDate       String           @db.NVarChar(10)
+  totalCents      BigInt
+  referenceId     String?          @db.NVarChar(36)
+  state           String           @default("prepared") @db.NVarChar(30)
+  snapshot        String           @db.NVarChar(Max)
+  signedXml       String?          @db.NVarChar(Max)
+  digestValue     String?          @db.NVarChar(100)
+  cdr             Bytes?           @db.VarBinary(Max)
+  responseCode    String?          @db.NVarChar(30)
+  responseMessage String?          @db.NVarChar(1000)
+  attempts        Int              @default(0)
+  sendingAt       DateTime?        @db.DateTime2
+  nextAttemptAt   DateTime?        @db.DateTime2
+  lastCheckedAt   DateTime?        @db.DateTime2
+  createdAt       DateTime         @default(now()) @db.DateTime2
+  updatedAt       DateTime         @updatedAt @db.DateTime2
+  company         Company          @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  order           Order            @relation(fields: [orderId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  bill            DinerBill?       @relation(fields: [billId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reference       FiscalDocument?  @relation("FiscalDocumentReference", fields: [referenceId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  adjustments     FiscalDocument[] @relation("FiscalDocumentReference")
+
+  @@unique([companyId, number])
+  @@index([companyId, createdAt])
+  @@index([state, nextAttemptAt])
 }
 
 // Online-only fiscal intent, separate from signed offline payment payloads.
@@ -827,6 +890,7 @@ model FiscalTestIntent {
   company Company @relation(fields:[companyId],references:[id],onDelete:NoAction,onUpdate:NoAction,map:"FiscalTestIntent_company_fkey")
   order Order @relation(fields:[orderId],references:[id],onDelete:NoAction,onUpdate:NoAction,map:"FiscalTestIntent_order_fkey")
   bill DinerBill? @relation(fields:[billId],references:[id],onDelete:NoAction,onUpdate:NoAction,map:"FiscalTestIntent_bill_fkey")
+
   @@index([companyId,orderId])
 }
 
@@ -841,12 +905,14 @@ model TransformationTemplate {
   active Boolean @default(true)
   isDeleted Boolean @default(false) @map("is_deleted")
   updatedAt DateTime @updatedAt @db.DateTime2
-  @@index([companyId])
   company Company @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   source Insumo @relation(fields: [sourceId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   executions TransformationExecution[]
+
+  @@index([companyId])
   @@map("transformacion_fichas")
 }
+
 model TransformationExecution {
   yieldRecord TransformationYield?
   movements KardexMovement[]
@@ -858,9 +924,10 @@ model TransformationExecution {
   actorUserId String @db.NVarChar(36)
   deviceId String @db.NVarChar(100)
   createdAt DateTime @default(now()) @db.DateTime2
-  @@index([companyId, createdAt])
   company Company @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   template TransformationTemplate @relation(fields: [templateId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([companyId, createdAt])
   @@map("transformacion_ejecuciones")
 }
 
@@ -887,9 +954,11 @@ model TransformationYield {
   createdAt DateTime @db.DateTime2
   localDate String @db.NVarChar(10)
   outputs TransformationYieldOutput[]
+
   @@index([companyId,localDate,sourceId])
   @@map("transformacion_rendimientos")
 }
+
 model TransformationYieldOutput {
   executionId String @db.NVarChar(36)
   insumoId String @db.NVarChar(36)
@@ -905,7 +974,46 @@ model TransformationYieldOutput {
   unitCost Decimal @db.Decimal(12,4)
   averageUnitCost Decimal @db.Decimal(12,4)
   yieldRecord TransformationYield @relation(fields:[executionId], references:[executionId], onDelete:NoAction, onUpdate:NoAction)
+
   @@id([executionId,insumoId])
   @@index([insumoId])
   @@map("transformacion_rendimiento_resultados")
+}
+
+model CashEnvelope {
+  id        String             @id @db.NVarChar(36)
+  companyId String             @db.NVarChar(36)
+  company   Company            @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  name      String             @db.NVarChar(100)
+  balance   Decimal            @default(0) @db.Decimal(12, 2)
+  active    Boolean            @default(true)
+  deleted   Boolean            @default(false)
+  createdAt DateTime           @default(now())
+  outgoing  EnvelopeMovement[] @relation("outgoing")
+  incoming  EnvelopeMovement[] @relation("incoming")
+
+  @@index([companyId, deleted])
+  @@map("sobres_ahorro")
+}
+
+model EnvelopeMovement {
+  id            String        @id @db.NVarChar(36)
+  companyId     String        @db.NVarChar(36)
+  authorId      String        @db.NVarChar(36)
+  authorName    String        @db.NVarChar(200)
+  createdAt     DateTime      @default(now())
+  kind          String        @db.NVarChar(24)
+  sourceId      String?       @db.NVarChar(36)
+  targetId      String?       @db.NVarChar(36)
+  source        CashEnvelope? @relation("outgoing", fields: [sourceId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  target        CashEnvelope? @relation("incoming", fields: [targetId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  sourceName    String        @db.NVarChar(100)
+  targetName    String        @db.NVarChar(100)
+  amount        Decimal       @db.Decimal(12, 2)
+  sourceBalance Decimal?      @db.Decimal(12, 2)
+  targetBalance Decimal       @db.Decimal(12, 2)
+  reason        String        @db.NVarChar(300)
+
+  @@index([companyId, createdAt])
+  @@map("movimientos_sobres")
 }

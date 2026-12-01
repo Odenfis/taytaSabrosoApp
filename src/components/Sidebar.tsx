@@ -57,6 +57,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onCloseMobile }) => {
           : 'bg-surface-success-2 text-ink-on-solid',
     },
     { id: 'movimientos', label: 'Libro de Caja', icon: 'receipt_long' },
+    { id: 'sobres', label: 'Sobres de ahorro', icon: 'savings' },
     { id: 'bancos', label: 'Cuentas & Bancos', icon: 'account_balance' },
     { id: 'reportes', label: 'Reportes & Métricas', icon: 'assessment' },
     { id: 'configuracion', label: 'Configuración', icon: 'settings' },

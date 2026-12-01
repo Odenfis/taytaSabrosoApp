@@ -1,3 +1,4 @@
+import { lockCompanyCash } from '../lib/cash-lock.js';
 const roundPortion=(n:number)=>Math.round((n+Number.EPSILON)*10000)/10000;
 import { lockInsumos, requireActiveInsumos } from '../lib/inventory.js';
 import { randomUUID } from 'node:crypto';
@@ -830,6 +831,8 @@ export interface PayTableInput {
 
 export async function payTable(tableId: string, input: PayTableInput, actor?: OperationActor) {
   return orderTransaction(async (tx) => {
+    const scope = await tx.table.findUnique({where:{id:tableId},select:{companyId:true}});
+    if (scope) await lockCompanyCash(tx, scope.companyId);
     // Idempotencia: si ya se cobró con ese clientOpId, devolver el resultado existente.
     if (input.clientOpId) {
       const existingTxn = await tx.transaction.findFirst({

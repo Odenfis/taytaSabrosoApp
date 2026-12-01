@@ -1,6 +1,6 @@
 # Facturación de prueba: implementación y verificación
 
-Actualizado el 2026-11-04. **No habilitado para producción.** El sistema anterior debe continuar emitiendo los comprobantes reales.
+Actualizado el 2026-11-22. **No habilitado para producción.** El sistema anterior debe continuar emitiendo los comprobantes reales.
 
 ## Implementado
 
@@ -58,6 +58,78 @@ Para ensayar notas con el script independiente se añade `FISCAL_BETA_NOTES=true
 2. Confirmar con el contador las reglas aplicables y ampliar los casos de notas, descuentos, crédito y tributos cuando correspondan. Actualmente solo se soportan operaciones gravadas, cantidades enteras, PEN, unidades NIU y las dos causales de nota indicadas. La solicitud de revisión de baja no anula una venta ni un comprobante.
 3. Validación de la representación con el contador y pruebas de impresora física/compartir nativo en las terminales reales. El visor PDF y la descarga alternativa sí se comprobaron en Chrome.
 4. Antes de activar producción: SEE/OSE por RUC, tasa/vigencia/redondeo, descuentos/crédito, establecimiento, series/correlativos reales, certificado y usuario SOL secundario, reglas de contingencia y primera emisión supervisada. La aceptación beta no sustituye estos requisitos. Producción continúa bloqueada.
+
+## Camino a producción — revisión del 22 de noviembre de 2026
+
+Comparación con comprobantes reales del sistema anterior (USQAY, FF01/BF01 de ambos RUC): UBL 2.1 generado con Greenter y firmado RSA-SHA1/C14N con el Certificado Digital Tributario de cada RUC (SEE-Del Contribuyente, vigente hasta abril de 2028). Tasa 10,5 % con desglose por línea; nuestro cálculo reproduce exactamente sus importes por línea. Su cabecera de IGV queda un céntimo por debajo de la suma de subtotales; el POS mantiene cabecera y líneas consistentes.
+
+Decisiones: envío directo a SUNAT, **series nuevas** (propuesta FF02/BF02) y **piloto con El Tayta** antes de Sabroso Norte. Plan detallado F1–F8: preparación del XML, modelo productivo (migración aditiva 0022), credenciales fuera del repositorio, transporte productivo con `getStatusCdr`, emisión automática posterior al cobro, ticket de 80 mm con QR/hash, nota de crédito y luego bajas/resúmenes, y puesta en producción supervisada.
+
+**F1 aplicada (solo código, sin migración ni cambio de flujos):** hora de emisión, leyenda 1000 con monto en letras, nombre comercial opcional, dirección del receptor, código de ítem opcional, boleta a «clientes varios» (`00000000`) limitada a S/ 700, firma configurable `rsa-sha256` (predeterminada) o `rsa-sha1` como el sistema anterior, utilidades de hash (DigestValue) y contenido del QR. Se retiró el desglose obsoleto al 18 % que no tenía usos. Prueba «golden» con los importes de dos comprobantes aceptados. La nota «DOCUMENTO DE PRUEBA» se mantiene en modo prueba.
+
+Verificación de F1: `npm run test:fiscal:sql --prefix server` aprobada el 22 de noviembre en base temporal eliminada al terminar (los errores de auditoría del registro son los fallos forzados de las pruebas de rollback). Pendiente: nuevo ensayo beta con los campos añadidos.
+
+**F2 aplicada (migración aditiva `0022_fiscal_production`):** tablas nuevas `FiscalProductionProfile` (configuración por empresa, `enabled` apagado por defecto) y `FiscalDocument` (comprobante real, con hash, intentos, próximo reintento y referencia para notas). No modifica tablas existentes ni las de prueba. Servicio `fiscal-production.service.ts` y rutas `/api/fiscal-production` (`status`, `profile`, `enabled`), solo con `FISCAL_PROD_ENABLED=true`. Compose lo fuerza a `false` hasta la puesta en producción supervisada.
+- Perfil: el RUC debe coincidir con el de la empresa (la configuración inicial del cliente debe tener los RUC reales), series distintas para factura, boleta y sus notas de crédito, correlativo inicial por serie, tasa con vigencia y firma `rsa-sha256`/`rsa-sha1`. Activar exige tasa vigente.
+- Después del primer comprobante no cambian RUC, establecimiento, series ni correlativos iniciales; teléfono y nombre comercial sí.
+- Numeración `fiscal:<serie>`, separada de `fiscal-test:`; arranca en el correlativo inicial configurado.
+- Verificado: migraciones en base temporal sin diferencias respecto del esquema para las tablas nuevas; `test:fiscal:sql` (prueba existente + nueva `fiscal-production.sql.ts`); `test:orders:sql -- --roles` (185 rechazos por permisos, flujos de ambas empresas y Chrome); `backup:verify` con 0022 sobre copia restaurada, CHECKDB y 40 tablas preservadas. La base de desarrollo original sigue sin 0022.
+
+**F6 aplicada (representación impresa):** `server/src/lib/fiscal-representation.ts` genera desde el snapshot un PDF de **ticket de 80 mm** (largo ajustado al contenido) y un **PDF A4**, con el diseño de los comprobantes actuales: nombre comercial, razón social, RUC, dirección, teléfono, tipo y serie-correlativo, fecha y hora, cajero, cliente (se omite «clientes varios» en el ticket), detalle, operaciones gravadas, IGV, total, medios de pago, forma de pago, monto en letras, leyenda de representación impresa, enlace de consulta, QR vectorial con el formato SUNAT y hash. Producción exige el documento firmado; en prueba se imprime «PRUEBA - SIN VALIDEZ TRIBUTARIA», sin enlace ni QR si no está firmado. El laboratorio de pruebas usa el mismo diseño (`format=ticket` y A4) y el panel fiscal tiene «Ver ticket 80 mm / Imprimir». Dependencia nueva del servidor: `qrcode@1.5.4` (auditoría sin vulnerabilidades).
+- Enlace de consulta impreso: página oficial `gob.pe/7311` (consultar la validez de un comprobante); la URL exacta del consultor SUNAT no se pudo confirmar. Confirmar con el contador si prefiere otra.
+- Verificado: los QR de las muestras se decodificaron con el contenido esperado; 101 pruebas del servidor, 83 del frontend, suite fiscal SQL con navegador (el ticket abre en el visor) y revisión visual de ticket y A4. Pendiente: impresión física en la térmica del cliente (papel 80 mm, escala 100 %) y que `cashier`/`payments` se llenen al emitir (F5).
+
+**F5 aplicada (emisión posterior al cobro, sin firma ni envío todavía):** `fiscal-emission.service.ts` prepara un comprobante por venta cobrada (sin cuentas) o por cuenta por comensal saldada. No modifica los servicios de cobro: lee lo ya cobrado en su propia transacción.
+- **Solo cobros posteriores a la activación** (`enabledAt`, nueva columna en 0022; se fija al activar). Las ventas anteriores corresponden al sistema anterior y nunca se toman: evita doble emisión.
+- Ciclo automático cada 30 s en el servidor (solo con `FISCAL_PROD_ENABLED=true`), con margen tras el cobro (`FISCAL_EMISSION_GRACE_SECONDS`, 180 s) para completar datos de factura; «Emitir ahora» desde el ticket. Idempotente por venta/cuenta; numeración bajo bloqueo por empresa.
+- Cliente: datos guardados en el panel «Comprobante electrónico» (antes o después del cobro) → datos pedidos en la cuenta por comensal → boleta a «CLIENTES VARIOS». Factura sin RUC o boleta > S/ 700 sin DNI quedan en «Cobros sin comprobante» con su motivo; al completar los datos se emiten.
+- El snapshot guarda hora del cobro, cajero (auditoría del cobro) y medios de pago (transacciones); totales que no cuadran o cantidades no enteras quedan para revisión.
+- Interfaz: panel «Comprobante electrónico» en pantalla de cobro, ticket, cuenta por comensal y Libro de Caja («Comprobante»); pestaña de administración «Facturación electrónica» (perfil, activar/apagar con confirmación, pendientes con motivo, últimos comprobantes). Todo oculto si el servidor o la empresa no tienen la emisión activa.
+- Los documentos quedan en `prepared` hasta F3/F4 (firma con el certificado del cliente y envío a SUNAT). La impresión del comprobante requiere la firma.
+- Verificado: suite `fiscal-emission.sql.ts` (activación, margen, clientes varios, factura por datos previos y por cuenta, pagos y cajero, pendientes, concurrencia, apagado, cobros intactos); prueba de navegador con la emisión encendida (configurar, activar, pedir factura, cobrar, «Emitir ahora», seguimiento); regresión completa de pedidos/roles (190 rechazos por permisos) y `backup:verify`. Se corrigieron durante la prueba una respuesta tardía que mostraba el RUC de otra empresa y la espera de confirmación del cobro en el ticket.
+- Corregido después: el ticket interno, la comanda y la pantalla de cobro calculaban y rotulaban el IGV al 18 %. Ahora el desglose usa 10,5 % por línea (`orderTotals.ts`, cliente y servidor), igual que el comprobante; el rótulo sale de los montos guardados, así un ticket anterior reimpreso sigue diciendo 18 %. Compras a proveedores siguen al 18 %. El total cobrado no cambia.
+
+**F7 aplicada (nota de crédito 07 de producción, sin envío todavía):** `fiscal-credit.service.ts`. Solo notas por el total del comprobante; sin notas de débito ni devoluciones parciales. No toca venta, caja ni pagos.
+- **Corregir comprobante** (permiso `fiscal.correct`: Jefe de restaurante y Administrador; el Cajero no, decidido el 2026-11-22), desde el panel del ticket o del Libro de Caja: nota de crédito por el total (motivo 01 «Anulación de la operación» o 02 «Error en el RUC», solo facturas) y comprobante nuevo con los mismos importes y medios de pago, fechado el día de la corrección. Caso típico: salió boleta a «clientes varios» y el cliente pide factura. No altera la recaudación. «Emitir nuevo comprobante» usa la misma ruta y el mismo permiso. El Cajero conserva `payments.correct` solo para «Corregir medio de pago» en el Libro de Caja.
+- **Anular con nota de crédito** (solo Administrador, `security.manage`), desde Configuración → Facturación electrónica: motivos 01, 02 (facturas) o 06 «Devolución total», sin comprobante de reemplazo. Devolver el dinero sigue siendo un movimiento de caja aparte.
+- Un comprobante anulado o rechazado por SUNAT puede reemplazarse con «Emitir nuevo comprobante» sin otra nota (un rechazado no tiene validez y no lleva nota).
+- Series FC02 (notas de facturas) y BC02 (notas de boletas) del perfil. Una nota por comprobante; cada corrección deja el anterior como historial (`sourceKey` `order:…#02`, `#03`…, hasta 99) y la venta muestra siempre el vigente. La emisión automática no duplica.
+- Reintentos con la misma clave no duplican; datos distintos con la misma clave se rechazan; corregir un comprobante ya reemplazado se rechaza (`FISCAL_NOT_CURRENT`).
+- **Orden de envío para F4:** el original debe estar aceptado antes de enviar su nota, y la nota antes del reemplazo. Las notas también quedan en `prepared`.
+- Verificado: suite `fiscal-credit.sql.ts` (boleta→factura, RUC erróneo, anulación sin reemplazo, reemisión, rechazado sin nota, idempotencia concurrente, aislamiento entre empresas, XML `CreditNote` y representación con «Documento que modifica»); prueba de navegador extendida (corrección desde el ticket y anulación desde Configuración); regresión de pedidos/roles con 194 rechazos por permisos (incluye las dos rutas nuevas).
+- **Permisos ajustados el 2026-11-22:** nuevo permiso `fiscal.correct` (Jefe de restaurante y Administrador) para `POST /api/fiscal-production/documents/:id/correction` y el botón del panel «Comprobante electrónico». El Cajero ya no ve «Corregir comprobante» ni «Emitir nuevo comprobante» y la API le responde 403; mantiene estado, «Actualizar estado» e impresión. Sin migración. Verificado: 101 pruebas del servidor (con aserciones del permiso nuevo), pruebas frontend, TypeScript y compilaciones; regresión de pedidos/roles en SQL temporal y Chrome con 195 rechazos por permisos (uno más: Cajero en la corrección); suite fiscal SQL completa, incluida `fiscal-credit.sql.ts`. Bases temporales eliminadas.
+- **Para el contador:** confirmar motivos admitidos (01, 02, 06) y el uso de nota de crédito en lugar de comunicación de baja (RA) y resumen diario (RC). RA/RC no están implementados; se agregarán si el contador los requiere.
+
+### Seguimiento de lo que debe entregar el cliente
+
+Lista única para seguimiento. Consultas enviadas al cliente el 2026-11-22; en espera de respuesta. Marcar ✅ al recibir y anotar la fecha. Las credenciales se entregan en persona o por canal seguro: nunca por correo, chat ni repositorio.
+
+**Dueño del negocio / quien administra SOL** (por empresa)
+
+| # | Qué | Bloquea | El Tayta (JCKAM 20613333755) | El Sabroso (Sabroso Norte 20606766972) |
+|---|-----|---------|------|------|
+| 1 | Certificado Digital Tributario `.pfx` y su contraseña (lo tiene USQAY o quien lo generó; si no aparece, generar uno nuevo en SOL) | F3 firma | ✅ 2026-12-01 (CDT RENIEC, vence 28-abr-2028, clave coincide) | ✅ 2026-12-01 (CDT RENIEC, vence 29-abr-2028, clave coincide) |
+| 2 | Usuario SOL secundario con permiso de envío de comprobantes (usuario y clave; no el principal) | F4 envío | ⏳ | ⏳ |
+| 3 | Confirmar en SOL que no hay OSE asignada | F4 envío | ⏳ | ⏳ |
+| 4 | Aprobar series nuevas FF02/BF02 y notas FC02/BC02 | Configuración | ⏳ | ⏳ |
+| 5 | Fecha de corte con USQAY (desde cuándo emite el POS) | F8 piloto | ⏳ | ⏳ (después del piloto) |
+| 6 | Datos del ticket: nombre comercial, dirección corta y teléfono (los tickets muestran 917877253 / 924404277, distintos a la ficha RUC) | Configuración | ⏳ | ⏳ |
+| 7 | Logo para el ticket (opcional) | — | ⏳ | ⏳ |
+| 8 | Internet estable en el servidor | F4 envío | ⏳ | |
+| 9 | Prueba de impresión en la térmica real (papel 80 mm, escala 100 %) | F8 piloto | ⏳ | |
+| 10 | Acceso a USQAY para consultar históricos tras el reemplazo | F8 cierre | ⏳ | ⏳ |
+
+**Contador** (aplica a ambas empresas)
+
+| # | Pregunta | Bloquea | Estado |
+|---|----------|---------|--------|
+| 11 | Confirmar la tasa de 10,5 % y **la tasa desde el 1 de enero de 2027** (cambiar en el perfil y en `RESTAURANT_IGV_BASIS_POINTS`) | Antes del 2027-01-01 | ⏳ |
+| 12 | Productos fuera de la tasa especial (bebidas alcohólicas, para llevar, delivery) | Configuración | ⏳ |
+| 13 | Plazo de envío a SUNAT que debe cumplirse | F4 | ⏳ |
+| 14 | Anulaciones: ¿bastan las notas de crédito con motivos 01, 02 y 06, o también se necesita comunicación de baja (RA) y resumen diario (RC)? | F7 ampliación | ⏳ |
+| 15 | ¿Caja puede «Corregir comprobante» (nota de crédito más reemisión) o solo el administrador? | Permisos | ✅ 2026-11-22: solo Jefe de restaurante y Administrador (decisión del cliente) |
+| 16 | Ventas a crédito, descuentos, cortesías | Alcance | ⏳ |
+| 17 | Revisar el ticket de 80 mm y el A4 (contenido y leyendas) y el enlace de consulta impreso (`gob.pe/7311`) | F8 piloto | ⏳ |
 
 ## Fuentes técnicas
 

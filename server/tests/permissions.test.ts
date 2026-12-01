@@ -6,9 +6,14 @@ test('matriz concede solo las capacidades acordadas por perfil', () => {
   for (const permission of POS_PERMISSIONS) assert.equal(hasPermission('Administrador', permission), true, permission);
   for (const permission of ['products.manage', 'recipes.manage', 'purchases.manage', 'inventory.manage', 'payments.collect'] as const) assert.equal(hasPermission('Jefe de restaurante', permission), true);
   for (const permission of ['banks.manage', 'reports.financial', 'users.manage', 'security.manage'] as const) assert.equal(hasPermission('Jefe de restaurante', permission), false);
-  for (const permission of ['payments.collect', 'cash.manual', 'cash.close', 'orders.read'] as const) assert.equal(hasPermission('Cajero', permission), true);
-  for (const permission of ['orders.modify', 'inventory.read', 'products.manage', 'banks.manage'] as const) assert.equal(hasPermission('Cajero', permission), false);
+  for (const permission of ['payments.collect', 'cash.manual', 'cash.close', 'orders.read', 'orders.modify', 'orders.dispatch', 'orders.mark_for_billing'] as const) assert.equal(hasPermission('Cajero', permission), true);
+  for (const permission of ['inventory.read', 'products.manage', 'banks.manage', 'users.manage', 'tables.manage'] as const) assert.equal(hasPermission('Cajero', permission), false);
+  // Corregir comprobante electrónico: solo Jefe y Administrador; Cajero conserva la corrección de medio de pago.
+  for (const role of ['Administrador', 'Jefe de restaurante'] as const) assert.equal(hasPermission(role, 'fiscal.correct'), true, role);
+  for (const role of ['Cajero', 'Mesero'] as const) assert.equal(hasPermission(role, 'fiscal.correct'), false, role);
+  assert.equal(hasPermission('Cajero', 'payments.correct'), true);
   for (const permission of ['orders.modify', 'orders.dispatch', 'orders.mark_for_billing', 'products.sale_read'] as const) assert.equal(hasPermission('Mesero', permission), true);
+  for (const permission of permissionsForRole('Mesero')) assert.equal(hasPermission('Cajero', permission), true, permission);
   for (const permission of ['payments.collect', 'cash.read', 'inventory.read', 'reports.financial'] as const) assert.equal(hasPermission('Mesero', permission), false);
 });
 test('roles anteriores o desconocidos no se traducen de forma implícita', () => {
@@ -49,7 +54,7 @@ test('el middleware usa el rol de la sesión autenticada y no el rol enviado por
 test('cada ruta autenticada declarada tiene permiso explícito, sin duplicados', async () => {
   const { readFile } = await import('node:fs/promises');
   const { ROUTE_PERMISSIONS, permissionForDeclaredRoute } = await import('../src/lib/route-permissions.js');
-  const groups = ['catalogs', 'operations', 'reports', 'sync', 'users', 'fiscal', 'transformations'] as const;
+  const groups = ['catalogs', 'operations', 'reports', 'sync', 'users', 'fiscal', 'fiscal-production', 'transformations'] as const;
   const seen = new Set<string>();
   for (const entry of ROUTE_PERMISSIONS) {
     const key = `${entry.group}:${entry.method}:${entry.path}`;
@@ -77,7 +82,7 @@ test('la resolución de rutas distingue verbos y niega rutas desconocidas', asyn
 
 test('todas las rutas de escritura trasladan la identidad autenticada a la capa de servicio', async () => {
   const { readFile } = await import('node:fs/promises');
-  const groups = ['catalogs', 'operations', 'users'] as const;
+  const groups = ['catalogs', 'operations', 'users', 'fiscal-production'] as const;
   for (const group of groups) {
     const source = await readFile(new URL(`../src/routes/${group}.routes.ts`, import.meta.url), 'utf8');
     const routes = [...source.matchAll(/router\.(get|post|patch|delete)\('([^']+)'/g)];

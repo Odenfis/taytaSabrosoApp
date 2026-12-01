@@ -174,8 +174,9 @@ try {
     await page.locator('#btn-confirm-payment').click();await page.getByText('Pago Completado con Éxito').waitFor();
     assert.equal(await page.getByLabel('Nombre o razón social').inputValue(),'CLIENTE FISCAL PRUEBA');
     await page.getByRole('button',{name:'Preparar documento de prueba',exact:true}).click();
-    await page.getByRole('button',{name:'Ver PDF / Imprimir',exact:true}).waitFor();
-    const popup=page.waitForEvent('popup');await page.getByRole('button',{name:'Ver PDF / Imprimir',exact:true}).click();const pdfPage=await popup;await pdfPage.waitForURL(/^blob:/);await pdfPage.close();
+    await page.getByRole('button',{name:'Ver PDF A4 / Imprimir',exact:true}).waitFor();
+    const popup=page.waitForEvent('popup');await page.getByRole('button',{name:'Ver PDF A4 / Imprimir',exact:true}).click();const pdfPage=await popup;await pdfPage.waitForURL(/^blob:/);await pdfPage.close();
+    const ticketPopup=page.waitForEvent('popup');await page.getByRole('button',{name:'Ver ticket 80 mm / Imprimir',exact:true}).click();const ticketPage=await ticketPopup;await ticketPage.waitForURL(/^blob:/);await ticketPage.close();
     await page.evaluate("Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>false})");
     const shared=page.waitForEvent('download');await page.getByRole('button',{name:'Compartir PDF',exact:true}).click();assert.match((await shared).suggestedFilename(),/PRUEBA-FT01-/);
     assert.equal((await prisma.table.findUniqueOrThrow({where:{id:'fiscal-ui-table'}})).status,'libre');
@@ -183,7 +184,7 @@ try {
     await page.screenshot({path:'/tmp/tayta-fiscal-directo.png',fullPage:true});
     await page.getByRole('button',{name:'Volver a Mesas'}).click();await page.getByRole('button',{name:/Libro de Caja/}).click();
     const splitRow=page.getByRole('row').filter({hasText:'VENTA CUENTA PRUEBA'});await splitRow.getByRole('button',{name:'Ver ticket'}).click();
-    const splitDialog=page.getByRole('dialog',{name:'Ticket interno',exact:true});await splitDialog.getByRole('button',{name:'Ver PDF / Imprimir'}).waitFor();
+    const splitDialog=page.getByRole('dialog',{name:'Ticket interno',exact:true});await splitDialog.getByRole('button',{name:'Ver PDF A4 / Imprimir',exact:true}).waitFor();
     await page.screenshot({path:'/tmp/tayta-fiscal-cuenta.png',fullPage:true});await splitDialog.getByRole('button',{name:'Cerrar',exact:true}).click();
     console.log('PASS fiscal checkout: datos conservados ante error, guardado SQL, cobro único, documento, visor PDF, compartir con descarga alternativa y cuenta desde caja.');
     assert.deepEqual(errors,[]);console.log('PASS fiscal browser: SQL, preparación, estados, descarga PDF, temas claro/oscuro y pantalla estrecha.');

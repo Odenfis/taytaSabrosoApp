@@ -1,3 +1,4 @@
+import { lockCompanyCash } from '../lib/cash-lock.js';
 import { randomUUID } from 'node:crypto';
 import { auditOperation, type OperationActor } from '../lib/operation-audit.js';
 import { prisma } from '../lib/prisma.js';
@@ -76,6 +77,8 @@ export async function createDinerBills(orderId: string, drafts: BillDraft[], cli
 export interface BillPaymentInput { amount: number; amountReceived: number; customPaymentMethodId: string; referenceNumber?: string; contributorName?: string; clientOpId: string; }
 export async function payDinerBill(billId: string, input: BillPaymentInput, actor?: OperationActor) {
   const result = await prisma.$transaction(async (db) => {
+    const scope = await db.dinerBill.findUnique({where:{id:billId},select:{companyId:true}});
+    if (scope) await lockCompanyCash(db, scope.companyId);
     const existing = await db.transaction.findUnique({ where: { clientOpId: input.clientOpId } });
     if (existing) {
       if (existing.dinerBillId !== billId || cents(toNum(existing.amount)) !== cents(input.amount) ||

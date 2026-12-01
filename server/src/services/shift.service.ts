@@ -1,3 +1,4 @@
+import { lockCompanyCash, requireDrawerFunds } from '../lib/cash-lock.js';
 import { randomUUID } from 'node:crypto';
 import { AppError, plain, round2, toNum } from '../lib/utils.js';
 import { prisma } from '../lib/prisma.js';
@@ -24,6 +25,7 @@ export async function switchCompanyShift(input: {
   clientOpId?: string;
 }, actor?: OperationActor) {
   const result = await prisma.$transaction(async (tx) => {
+    await lockCompanyCash(tx, input.companyId);
     const receiptId = input.clientOpId ? `shift:${input.clientOpId}` : null;
     if (receiptId) {
       await tx.$queryRaw`SELECT [id] FROM [dbo].[resultados_pedidos] WITH (UPDLOCK, HOLDLOCK) WHERE [id] = ${receiptId}`;
@@ -34,7 +36,7 @@ export async function switchCompanyShift(input: {
         return { value: saved.result, replay: true };
       }
     }
-    await tx.$queryRaw`SELECT [id] FROM [dbo].[empresas] WITH (UPDLOCK, HOLDLOCK) WHERE [id] = ${input.companyId}`;
+
     const shiftState = await tx.companyShift.findUnique({ where: { companyId: input.companyId } });
     const currentShift = shiftState?.currentShift ?? 'Día';
     const initialCash = shiftState ? toNum(shiftState.initialCash) : 350;
@@ -74,7 +76,7 @@ export async function switchCompanyShift(input: {
 
     const totalSales = round2(cashSales + cardSales + walletSales);
     const totalExpenses = turnTxs
-      .filter((t) => !t.isIncome && t.type !== 'Reclasificación de Pago')
+      .filter((t) => !t.isIncome && t.type !== 'Transferencia interna' && t.type !== 'Reclasificación de Pago')
       .reduce((sum, t) => sum + toNum(t.amount), 0);
     // Regla de gaveta: solo los egresos SIN cuenta bancaria salen del efectivo
     // físico (los pagados desde banco decrementan el banco, no la caja).
@@ -232,11 +234,19 @@ export interface CreateManualTransactionInput {
   bankAccountId?: string;
   customPaymentMethodId?: string;
   referenceNumber?: string;
+  employeeDni?: string;
+  employeeName?: string;
+  employeeNameSource?: 'consulta' | 'manual';
   clientOpId?: string;
 }
 
 export async function createManualTransaction(input: CreateManualTransactionInput, actor?: OperationActor) {
+  if (input.type === 'Adelanto a trabajador') {
+    if (input.isIncome || !/^\d{8}$/.test(input.employeeDni ?? '') || !input.employeeName?.trim() || !input.employeeNameSource || input.amount <= 0) throw new AppError('Indique DNI, nombre y monto válidos para el adelanto.', 400, 'INVALID_ADVANCE');
+  } else if (input.employeeDni || input.employeeName || input.employeeNameSource) throw new AppError('Los datos del trabajador son exclusivos de adelantos.', 400, 'INVALID_ADVANCE');
   return prisma.$transaction(async (tx) => {
+    await lockCompanyCash(tx, input.companyId);
+    if (input.type === 'Transferencia interna') throw new AppError('Tipo reservado para sobres.', 400, 'INVALID_TYPE');
     // Idempotencia: reintentos con el mismo clientOpId devuelven la transacción existente.
     if (input.clientOpId) {
       const existing = await tx.transaction.findFirst({
@@ -268,6 +278,7 @@ export async function createManualTransaction(input: CreateManualTransactionInpu
       });
     }
 
+    if (!actor?.offline && !input.isIncome && !input.bankAccountId) await requireDrawerFunds(tx,input.companyId,input.amount);
     const { time, date, utc } = nowParts();
     const transaction = await tx.transaction.create({
       data: {
@@ -285,6 +296,9 @@ export async function createManualTransaction(input: CreateManualTransactionInpu
         bankAccountAlias: bankAcc?.alias ?? null,
         shift: currentShift,
         referenceNumber: input.referenceNumber ?? null,
+        employeeDni: input.employeeDni ?? null,
+        employeeName: input.employeeName?.trim() ?? null,
+        employeeNameSource: input.employeeNameSource ?? null,
         clientOpId: input.clientOpId ?? randomUUID(),
       },
     });

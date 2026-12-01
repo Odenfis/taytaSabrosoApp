@@ -205,6 +205,39 @@ test('medios de pago no revelan cuentas ni comisiones a cajero', async () => {
   assert.equal((await request('/catalogs/payment-methods', token, {})).status, 403);
 });
 
+test('cuentas para egresos respetan permisos, empresa y selección mínima', async () => {
+  const token = sessionToken();
+  getSession(token).user.assignedCompanyId = 'el-tayta';
+  let options: any;
+  stubRepository(prisma.bankAccount, 'findMany', async (args: any) => { options = args; return [{ id: 'bank', alias: 'Operaciones', bankName: 'BCP' }]; });
+  assert.equal((await request('/operations/manual-bank-accounts?companyId=el-sabroso', token)).status, 403);
+  const response = await request('/operations/manual-bank-accounts?companyId=el-tayta', token);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), [{ id: 'bank', alias: 'Operaciones', bankName: 'BCP' }]);
+  assert.deepEqual(options.select, { id: true, alias: true, bankName: true });
+  getSession(token).user.role = 'Mesero';
+  assert.equal((await request('/operations/manual-bank-accounts?companyId=el-tayta', token)).status, 403);
+  assert.equal((await request('/documents/dni', token, { dni: '01234567' })).status, 403);
+  assert.equal((await request('/reports/employee-advances?dni=01234567', token)).status, 403);
+});
+
+test('historial de adelantos limita empresa y fechas de Lima', async () => {
+  const token = sessionToken();
+  getSession(token).user.role = 'Administrador';
+  getSession(token).user.assignedCompanyId = 'el-tayta';
+  let query: any;
+  stubRepository(prisma.transaction, 'findMany', async (args: any) => { query = args; return [{ id: '1', amount: 10.25 }, { id: '2', amount: 5.5 }]; });
+  const response = await request('/reports/employee-advances?dni=01234567&from=2026-11-01&to=2026-11-02', token);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).total, 15.75);
+  assert.equal(query.where.companyId, 'el-tayta');
+  assert.equal(query.where.employeeDni, '01234567');
+  assert.equal(query.where.timestamp.gte.toISOString(), '2026-11-01T05:00:00.000Z');
+  assert.equal(query.where.timestamp.lt.toISOString(), '2026-11-03T05:00:00.000Z');
+  assert.equal((await request('/reports/employee-advances?dni=01234567&companyId=el-sabroso', token)).status, 403);
+  assert.equal((await request('/reports/employee-advances?dni=01234567&from=2026-11-03&to=2026-11-02', token)).status, 400);
+});
+
 test('API rechaza acciones no permitidas aunque se invoquen directamente', async () => {
   const token = sessionToken();
   const forbidden = async (role: string, path: string, method = 'GET') => {
@@ -215,7 +248,6 @@ test('API rechaza acciones no permitidas aunque se invoquen directamente', async
   await forbidden('Mesero', '/operations/transactions');
   await forbidden('Mesero', '/operations/tables/t/pay', 'POST');
   await forbidden('Mesero', '/catalogs/insumos');
-  await forbidden('Cajero', '/operations/orders/open', 'POST');
   await forbidden('Cajero', '/catalogs/products', 'POST');
   await forbidden('Jefe de restaurante', '/sync/client-ops');
   await forbidden('Coordinador', '/operations/orders/active');

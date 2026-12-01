@@ -1,8 +1,9 @@
+import { ElectronicReceiptPanel } from './ElectronicReceiptPanel';
 import { FiscalDocumentActions } from './FiscalDocumentActions';
 import React, { useMemo, useState } from 'react';
 import { usePOS } from '../context/POSContext';
 import { shareVoucherImage, VoucherHeader } from '../lib/voucherImage';
-import { isHistoricalAdditiveOrder } from '../lib/orderTotals';
+import { igvRateLabel, isHistoricalAdditiveOrder } from '../lib/orderTotals';
 
 const WhatsAppIcon: React.FC = () => (
   <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
@@ -155,7 +156,7 @@ export const ReceiptModal: React.FC = () => {
               <span>S/ {lastCompletedOrder.subtotal.toFixed(2)}</span>
             </div>
             <div className="flex justify-between">
-              <span>{historicalAdditive ? 'I.G.V. (18%):' : 'IGV incluido (18%):'}</span>
+              <span>{historicalAdditive ? 'I.G.V. (18%):' : `IGV incluido (${igvRateLabel(lastCompletedOrder)}):`}</span>
               <span>S/ {lastCompletedOrder.igv.toFixed(2)}</span>
             </div>
             <div className="flex justify-between text-[16px] font-bold text-zinc-950 pt-1.5 border-t border-zinc-400">
@@ -206,6 +207,7 @@ export const ReceiptModal: React.FC = () => {
             <span>Compartir por WhatsApp</span>
           </button>
           {isPaid && <FiscalDocumentActions companyId={lastCompletedOrder.companyId} orderId={lastCompletedOrder.id} paid />}
+          {isPaid && <ElectronicReceiptPanel companyId={lastCompletedOrder.companyId} orderId={lastCompletedOrder.id} paid total={lastCompletedOrder.total} />}
           <div className="flex gap-3">
             <button
               type="button"

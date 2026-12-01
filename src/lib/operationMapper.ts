@@ -71,6 +71,9 @@ export interface TransactionDTO {
   bankAccountAlias: string | null;
   shift: string | null;
   referenceNumber: string | null;
+  employeeDni?: string | null;
+  employeeName?: string | null;
+  employeeNameSource?: 'consulta' | 'manual' | null;
   tableNumber: string | null;
   orderId: string | null;
   dinerBillId?: string | null;
@@ -236,6 +239,9 @@ export function mapTransaction(dto: TransactionDTO): Transaction {
     bankAccountAlias: dto.bankAccountAlias ?? undefined,
     shift: (dto.shift as ShiftType) || undefined,
     referenceNumber: dto.referenceNumber ?? undefined,
+    employeeDni: dto.employeeDni ?? undefined,
+    employeeName: dto.employeeName ?? undefined,
+    employeeNameSource: dto.employeeNameSource ?? undefined,
     tableNumber: dto.tableNumber ?? undefined,
     orderId: dto.orderId ?? undefined,
     dinerBillId: dto.dinerBillId ?? undefined,

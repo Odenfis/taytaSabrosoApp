@@ -18,10 +18,10 @@ export async function getCompanyAnalysis(cid: string /* 'el-tayta' | 'el-sabroso
     include: { ingredients: true },
   });
 
-  const totalSales = txs.filter((t) => t.isIncome && t.type !== 'Reclasificación de Pago').reduce((s, t) => s + toNum(t.amount), 0);
+  const totalSales = txs.filter((t) => t.isIncome && t.type !== 'Reclasificación de Pago' && t.type !== 'Transferencia interna').reduce((s, t) => s + toNum(t.amount), 0);
   const totalPurchases = purs.reduce((s, p) => s + toNum(p.total), 0);
   const operatingExpenses = txs
-    .filter((t) => !t.isIncome && t.type !== 'Pago Proveedor' && t.type !== 'Reclasificación de Pago')
+    .filter((t) => !t.isIncome && t.type !== 'Pago Proveedor' && t.type !== 'Reclasificación de Pago' && t.type !== 'Transferencia interna')
     .reduce((s, t) => s + toNum(t.amount), 0);
 
   let totalTheoreticalCost = 0;
@@ -112,8 +112,8 @@ export async function getReportSummary(companyId: string, includeUnassigned = tr
     orderBy: { closedUtc: 'desc' },
   });
 
-  const totalIngresos = round2(txs.filter((t) => t.isIncome && t.type !== 'Reclasificación de Pago').reduce((s, t) => s + toNum(t.amount), 0));
-  const totalEgresos = round2(txs.filter((t) => !t.isIncome && t.type !== 'Reclasificación de Pago').reduce((s, t) => s + toNum(t.amount), 0));
+  const totalIngresos = round2(txs.filter((t) => t.isIncome && t.type !== 'Reclasificación de Pago' && t.type !== 'Transferencia interna').reduce((s, t) => s + toNum(t.amount), 0));
+  const totalEgresos = round2(txs.filter((t) => !t.isIncome && t.type !== 'Reclasificación de Pago' && t.type !== 'Transferencia interna').reduce((s, t) => s + toNum(t.amount), 0));
 
   // "Efectivo en Caja" (gaveta): caja inicial vigente + movimientos SIN cuenta
   // bancaria (regla: un movimiento toca la gaveta ⇔ sin bankAccountId).
@@ -126,7 +126,7 @@ export async function getReportSummary(companyId: string, includeUnassigned = tr
   const cashIngresos = currentCashTxs.filter((t) => t.isIncome && !t.bankAccountId).reduce((s, t) => s + toNum(t.amount), 0);
   const cashEgresos = currentCashTxs.filter((t) => !t.isIncome && !t.bankAccountId).reduce((s, t) => s + toNum(t.amount), 0);
 
-  const income = txs.filter((t) => t.isIncome && t.type !== 'Reclasificación de Pago');
+  const income = txs.filter((t) => t.isIncome && t.type !== 'Reclasificación de Pago' && t.type !== 'Transferencia interna');
   const byMethod: Record<string, { count: number; total: number }> = {};
   for (const t of income) {
     const key = t.paymentMethod || 'Efectivo';

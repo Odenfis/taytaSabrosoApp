@@ -13,7 +13,7 @@ export const ReportsScreen: React.FC = () => {
     let yape = 0;
 
     transactions.forEach((tx) => {
-      if (!tx.isIncome || tx.type === 'Reclasificación de Pago') return;
+      if (!tx.isIncome || tx.type === 'Reclasificación de Pago' || tx.type === 'Transferencia interna') return;
       const isDigitalWallet =
         !tx.bankAccountId &&
         ((tx.paymentMethod ?? '').toLowerCase().includes('yape') ||

@@ -9,6 +9,8 @@ import { AppError } from '../lib/utils.js';
 import { operationActor } from '../lib/operation-audit.js';
 import { fiscalProfileSchema, fiscalPrepareSchema, saveFiscalProfile, prepareFiscalDocument, signPreparedTestDocument, requireFiscalTestMode, fiscalSource, saveFiscalIntent, fiscalIntentSchema } from '../services/fiscal.service.js';
 import { fiscalTestPdf, fiscalUnsignedXml, type FiscalSnapshot } from '../lib/fiscal-artifacts.js';
+import { fiscalPdf } from '../lib/fiscal-representation.js';
+import { fiscalDigestValue } from '../lib/fiscal-text.js';
 import { deliverFiscalTest, recoverFiscalTest, reconcileFiscalTest } from '../services/fiscal-delivery.service.js';
 const router=Router();
 router.use(requireAuth,enforceRoutePermission('fiscal'));
@@ -30,10 +32,11 @@ router.post('/documents/:id/void-request',requirePermission('security.manage'),a
 router.post('/documents/:id/adjustments',requirePermission('security.manage'),async(req,res,next)=>{try{res.status(201).json(await prepareFiscalAdjustment(String(req.query.companyId),String(req.params.id),fiscalAdjustmentSchema.parse(req.body),operationActor(req)))}catch(e){next(e)}});
 router.post('/documents/:id/sign',requirePermission('security.manage'),async(req,res,next)=>{try{res.json(await signPreparedTestDocument(String(req.query.companyId),String(req.params.id),operationActor(req)))}catch(e){next(e)}});
 router.get('/documents/:id/file',async(req,res,next)=>{try{
- const format=z.enum(['xml','pdf','cdr']).parse(req.query.format);const row=await prisma.fiscalTestDocument.findFirst({where:{id:String(req.params.id),companyId:String(req.query.companyId)}});if(!row)throw new AppError('Documento no encontrado.',404,'NOT_FOUND');
+ const format=z.enum(['xml','pdf','cdr','ticket']).parse(req.query.format);const row=await prisma.fiscalTestDocument.findFirst({where:{id:String(req.params.id),companyId:String(req.query.companyId)}});if(!row)throw new AppError('Documento no encontrado.',404,'NOT_FOUND');
  if(format==='cdr'&&!row.cdr)throw new AppError('Aún no existe CDR.',409,'FISCAL_CDR_MISSING');
- const snapshot=JSON.parse(row.snapshot) as FiscalSnapshot;const file=format==='cdr'?Buffer.from(row.cdr!):format==='xml'?Buffer.from(row.signedXml??fiscalUnsignedXml(snapshot)):await fiscalTestPdf(snapshot,row.state);
- res.json({filename:`PRUEBA-${row.number}.${format==='cdr'?'zip':format}`,mime:format==='cdr'?'application/zip':format==='xml'?'application/xml':'application/pdf',base64:file.toString('base64'),signed:!!row.signedXml});
+ const snapshot=JSON.parse(row.snapshot) as FiscalSnapshot;const digest=row.signedXml?fiscalDigestValue(row.signedXml):undefined;
+ const file=format==='cdr'?Buffer.from(row.cdr!):format==='xml'?Buffer.from(row.signedXml??fiscalUnsignedXml(snapshot)):format==='ticket'?await fiscalPdf({...snapshot,mode:'test'},'ticket',{state:row.state,digest}):await fiscalTestPdf(snapshot,row.state,digest);
+ res.json({filename:`PRUEBA-${row.number}${format==='ticket'?'-ticket':''}.${format==='cdr'?'zip':format==='ticket'?'pdf':format}`,mime:format==='cdr'?'application/zip':format==='xml'?'application/xml':'application/pdf',base64:file.toString('base64'),signed:!!row.signedXml});
 }catch(e){next(e)}});
 // Hasta validar el canal, firma y reglas, ninguna petición puede enviar a producción.
 router.post('/documents/:id/send',requirePermission('payments.collect'),async(req,res,next)=>{try{res.json(await deliverFiscalTest(String(req.query.companyId),String(req.params.id),operationActor(req)))}catch(e){next(e)}});

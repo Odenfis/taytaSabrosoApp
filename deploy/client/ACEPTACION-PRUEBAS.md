@@ -14,7 +14,7 @@ Esta lista se completa en la instalación del cliente. Una prueba fallida en cob
 
 Por cada caso registrar resultado, terminal, empresa, perfil e incidencia o evidencia:
 
-1. Login, cambio de usuario, permisos y aislamiento de ambas empresas.
+1. Login, cambio de usuario, permisos y aislamiento de ambas empresas. Con cajero y mesero, abrir y editar comandas, agregar productos, despachar y cobrar; comprobar también comandas iniciadas por el otro perfil.
 2. Certificado HTTPS confiable, contexto seguro y funcionamiento en dos terminales.
 3. Abrir y despachar pedido; cobro directo y dividido, caja, cierre y comprobantes físicos.
 4. Comprar insumo de prueba; comprobar existencias, costo, Kardex y refresco en otra terminal.
@@ -25,3 +25,7 @@ Por cada caso registrar resultado, terminal, empresa, perfil e incidencia o evid
 Resultado final, incidentes pendientes y responsables de resolución:
 
 No habilitar el piloto hasta que se hayan registrado los resultados críticos y el responsable de la instalación los haya revisado.
+
+### Sobres de ahorro (prueba supervisada pendiente)
+
+Con las terminales sincronizadas, seleccionar una empresa y anotar la caja esperada y los totales operativos. Como administrador, abrir dos sobres en cero, pasar S/ 10 de caja al primero, S/ 4 del primero al segundo y devolver S/ 2 del segundo a caja. La caja debe disminuir S/ 8 y los sobres deben quedar en S/ 6 y S/ 2. Comprobar el motivo y autor de cada movimiento en el historial, el neto interno en el arqueo y los totales de ventas y gastos. Registrar el resultado, la empresa y el turno. Para registrar un gasto, devolver primero el efectivo a caja y utilizar el flujo habitual de gastos.

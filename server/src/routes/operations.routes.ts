@@ -38,6 +38,7 @@ import { scopeCompanyQueries } from '../lib/company-query.js';
 import { scopeOperationResources } from '../lib/operations-company.js';
 import { operationActor } from '../lib/operation-audit.js';
 import { verifyOfflineAuthorship } from '../lib/offline-authorship.js';
+import { reportCompany } from '../lib/report-access.js';
 
 const router = Router();
 router.use(requireAuth, enforceRoutePermission('operations'), verifyOfflineAuthorship('operations'), scopeCompanyQueries(['/orders/active', '/purchases', '/kardex', '/shifts/records', '/transactions', '/payment-summary']), scopeOperationResources);
@@ -53,6 +54,15 @@ function oplog(req: Request, entity: OpEntity, operation: string) {
 }
 
 const idParam = z.object({ id: z.string().min(1) });
+router.get('/manual-bank-accounts', async (req, res, next) => {
+  try {
+    const { companyId } = z.object({ companyId: z.string().min(1) }).parse(req.query);
+    if (companyId === 'all') throw new AppError('Seleccione una empresa.', 400, 'INVALID_COMPANY');
+    const scope = reportCompany(req.auth!.user, companyId);
+    const accounts = await prisma.bankAccount.findMany({ where: { companyId: scope, isActive: true, isDeleted: false, currency: 'PEN' }, select: { id: true, alias: true, bankName: true }, orderBy: { alias: 'asc' } });
+    res.set('Cache-Control', 'no-store').json(accounts);
+  } catch (error) { next(error); }
+});
 async function assertDinerOrderAccess(req: Request, orderId: string) {
   const order = await prisma.order.findUnique({ where: { id: orderId }, select: { companyId: true } });
   if (!order) throw new AppError('Comanda no encontrada.', 404, 'ORDER_NOT_FOUND');
@@ -508,6 +518,9 @@ router.post('/transactions', async (req, res, next) => {
         bankAccountId: z.string().optional(),
         customPaymentMethodId: z.string().optional(),
         referenceNumber: z.string().optional(),
+        employeeDni: z.string().regex(/^\d{8}$/).optional(),
+        employeeName: z.string().trim().min(1).max(200).optional(),
+        employeeNameSource: z.enum(['consulta', 'manual']).optional(),
         clientOpId: z.string().optional(),
       })
       .parse(req.body);

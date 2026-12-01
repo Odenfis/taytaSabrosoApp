@@ -35,9 +35,9 @@ export const ShiftModal: React.FC = () => {
   );
 
   const cashSales = compTxs
-    .filter((t) => t.isIncome && isCashMovement(t))
+    .filter((t) => t.isIncome && t.type !== 'Transferencia interna' && isCashMovement(t))
     .reduce((sum, t) => sum + t.amount, 0);
-  const cashOutflow = compTxs.filter((t) => !t.isIncome && isCashMovement(t)).reduce((sum, t) => sum + t.amount, 0);
+  const cashOutflow = compTxs.filter((t) => !t.isIncome && t.type !== 'Transferencia interna' && isCashMovement(t)).reduce((sum, t) => sum + t.amount, 0);
 
   const cardSales = compTxs
     .filter(
@@ -74,6 +74,8 @@ export const ShiftModal: React.FC = () => {
   // Regla de gaveta: solo egresos sin cuenta bancaria salen de la caja efectivo
   // (un 'Caja Chica' pagado desde banco decrementa el banco, no la gaveta).
   const cashExpenses = cashOutflow;
+  const internal = compTxs.filter(t => t.type === 'Transferencia interna');
+  const internalNet = internal.reduce((sum,t) => sum + (t.isIncome ? t.amount : -t.amount), 0);
 
   const initialCash = companyShiftCash[targetCompany] ?? 350.0;
   const expectedCashInDrawer = expectedShiftCash(compTxs, initialCash);
@@ -259,6 +261,7 @@ export const ShiftModal: React.FC = () => {
                 </div>
               </div>
 
+              {internal.length > 0 && <p className="mt-2 text-sm text-ink-muted-2">Transferencias internas en caja · Neto S/ {internalNet.toFixed(2)}</p>}
               {/* Arqueo de Caja Form */}
               <div className="bg-panel-29 border border-edge-outline-7 rounded-xl p-4 space-y-3.5">
                 <div className="flex items-center justify-between pb-2 border-b border-edge-outline-5">

@@ -1,8 +1,9 @@
+import { ElectronicReceiptPanel } from './ElectronicReceiptPanel';
 import { NumericInput } from './NumericInput';
 import { PaymentSummary } from './PaymentSummary';
 import { FiscalDocumentActions } from './FiscalDocumentActions';
 import { usePermission } from '../lib/usePermission';
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { usePOS } from '../context/POSContext';
 import { Transaction, TransactionType } from '../types';
 import { apiClient } from '../lib/api';
@@ -33,10 +34,23 @@ export const CashLedgerScreen: React.FC = () => {
     correctSalePayment,
     offlineState,
   } = usePOS();
+  const companyIds = companies.map((company) => company.id).join(',');
+  useEffect(() => {
+    let active = true;
+    for (const id of companyIds ? companyIds.split(',') : []) {
+      void apiClient.get<{ companyEnabled: boolean }>(`/fiscal-production/status?companyId=${encodeURIComponent(id)}`)
+        .then((s) => { if (active) setProductionCompanies((prev) => ({ ...prev, [id]: s.companyEnabled })); })
+        .catch(() => {});
+    }
+    return () => { active = false; };
+  }, [companyIds]);
 
   const [correcting, setCorrecting] = useState<Transaction | null>(null);
   const [historicalBill, setHistoricalBill] = useState<{ companyId?: string; tableNumber?: string; ticketNumber: string; order?: { ticketNumber: string }; label: string; documentType: string; recipientName?: string | null; recipientId?: string | null; total: number; items: { quantity: number; orderItem: { name: string; price: number } }[]; transactions: { id: string; amount: number; paymentMethod: string; contributorName?: string | null }[] } | null>(null);
   const [fiscalTransaction,setFiscalTransaction]=useState<Transaction|null>(null);
+  const [receiptTransaction,setReceiptTransaction]=useState<Transaction|null>(null);
+  // Empresas con comprobante electrónico activo (consulta solo las que aparecen en el libro).
+  const [productionCompanies,setProductionCompanies]=useState<Record<string,boolean>>({});
   const [ticketError, setTicketError] = useState('');
   const openDinerTicket = async (tx: Transaction) => {
     if (!tx.orderId || !tx.dinerBillId) return;
@@ -91,9 +105,19 @@ export const CashLedgerScreen: React.FC = () => {
   };
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'all' | 'ingresos' | 'egresos'>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'ingresos' | 'egresos' | 'internas'>('all');
   const [accountFilter, setAccountFilter] = useState<string>('all'); // 'all', 'caja', or bankAccountId
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [manualAccounts, setManualAccounts] = useState<Array<{ id: string; alias: string; bankName: string }>>([]);
+  const [manualAccountsError, setManualAccountsError] = useState('');
+  useEffect(() => {
+    if (!isAddModalOpen || can('banks.manage')) return;
+    let active = true;
+    const company = activeCompanyId === 'todas' ? 'el-tayta' : activeCompanyId;
+    setManualAccounts([]); setManualAccountsError('');
+    void apiClient.get<typeof manualAccounts>(`/operations/manual-bank-accounts?companyId=${encodeURIComponent(company)}`).then(rows => { if (active) setManualAccounts(rows); }).catch(() => { if (active) setManualAccountsError('No se pudieron cargar las cuentas; puede registrar en efectivo.'); });
+    return () => { active = false; };
+  }, [isAddModalOpen, activeCompanyId, currentUser?.role]);
 
   // Form State for new movement
   const [formIsIncome, setFormIsIncome] = useState(false);
@@ -101,7 +125,52 @@ export const CashLedgerScreen: React.FC = () => {
   const [formAmount, setFormAmount] = useState('');
   const [formDescription, setFormDescription] = useState('');
   const [formBankAccountId, setFormBankAccountId] = useState<string>('');
+  useEffect(() => { setFormBankAccountId(''); }, [activeCompanyId]);
   const [formReferenceNumber, setFormReferenceNumber] = useState<string>('');
+  const [employeeDni, setEmployeeDni] = useState('');
+  const [employeeName, setEmployeeName] = useState('');
+  const [employeeSource, setEmployeeSource] = useState<'consulta' | 'manual'>('manual');
+  const [lookupMessage, setLookupMessage] = useState('');
+  const [lookupBusy, setLookupBusy] = useState(false);
+  const lookupGeneration = useRef(0);
+  useEffect(() => {
+    if (!isAddModalOpen) { lookupGeneration.current++; setLookupBusy(false); setEmployeeDni(''); setEmployeeName(''); setEmployeeSource('manual'); setLookupMessage(''); }
+  }, [isAddModalOpen]);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportDni, setReportDni] = useState('');
+  const [reportFrom, setReportFrom] = useState('');
+  const [reportTo, setReportTo] = useState('');
+  const [reportError, setReportError] = useState('');
+  const [reportBusy, setReportBusy] = useState(false);
+  const reportGeneration = useRef(0);
+  const [report, setReport] = useState<{ total: number; rows: Array<{ id: string; companyId: string; timestamp: string; employeeName: string; employeeNameSource: string; amount: number; bankAccountAlias: string | null; referenceNumber: string | null; description: string }> } | null>(null);
+  useEffect(() => { reportGeneration.current++; setReport(null); setReportError(''); setReportBusy(false); }, [activeCompanyId]);
+
+  const lookupEmployee = async () => {
+    if (!/^\d{8}$/.test(employeeDni) || lookupBusy) return;
+    const generation = ++lookupGeneration.current;
+    setLookupBusy(true); setLookupMessage('Consultando DNI…');
+    try {
+      const result = await apiClient.post<{ dni: string; name: string }>('/documents/dni', { dni: employeeDni });
+      if (generation !== lookupGeneration.current) return;
+      setEmployeeName(result.name); setEmployeeSource('consulta'); setLookupMessage('Nombre obtenido de la consulta. Puede corregirlo si es necesario.');
+    } catch (error) {
+      if (generation !== lookupGeneration.current) return;
+      setEmployeeSource('manual'); setLookupMessage(error instanceof Error ? error.message : 'No hay respuesta de la API. Ingrese el nombre manualmente.');
+    } finally { if (generation === lookupGeneration.current) setLookupBusy(false); }
+  };
+  const loadAdvanceReport = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!/^\d{8}$/.test(reportDni) || reportBusy) return;
+    const generation = ++reportGeneration.current;
+    setReportBusy(true); setReportError(''); setReport(null);
+    const query = new URLSearchParams({ companyId: activeCompanyId === 'todas' ? 'all' : activeCompanyId, dni: reportDni });
+    if (reportFrom) query.set('from', reportFrom);
+    if (reportTo) query.set('to', reportTo);
+    try { const result = await apiClient.get<NonNullable<typeof report>>(`/reports/employee-advances?${query}`); if (generation === reportGeneration.current) setReport(result); }
+    catch (error) { if (generation === reportGeneration.current) setReportError(error instanceof Error ? error.message : 'No se pudo cargar el historial.'); }
+    finally { if (generation === reportGeneration.current) setReportBusy(false); }
+  };
 
   const filteredTransactions = useMemo(() => {
     return contextFilteredTx.filter((tx) => {
@@ -110,14 +179,17 @@ export const CashLedgerScreen: React.FC = () => {
         searchQuery === '' ||
         tx.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
         tx.type.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (tx.employeeDni && tx.employeeDni.includes(searchQuery)) ||
+        (tx.employeeName && tx.employeeName.toLowerCase().includes(searchQuery.toLowerCase())) ||
         (tx.ticketNumber && tx.ticketNumber.includes(searchQuery)) ||
         (tx.bankAccountAlias && tx.bankAccountAlias.toLowerCase().includes(searchQuery.toLowerCase())) ||
         (tx.referenceNumber && tx.referenceNumber.toLowerCase().includes(searchQuery.toLowerCase()));
 
       const matchType =
         typeFilter === 'all' ||
-        (typeFilter === 'ingresos' && tx.isIncome) ||
-        (typeFilter === 'egresos' && !tx.isIncome);
+        (typeFilter === 'internas' && tx.type === 'Transferencia interna') ||
+        (typeFilter === 'ingresos' && tx.type !== 'Transferencia interna' && tx.isIncome) ||
+        (typeFilter === 'egresos' && tx.type !== 'Transferencia interna' && !tx.isIncome);
 
       let matchAccount = true;
       if (accountFilter === 'caja') {
@@ -141,6 +213,7 @@ export const CashLedgerScreen: React.FC = () => {
     e.preventDefault();
     const amountNum = parseFloat(formAmount);
     if (!amountNum || amountNum <= 0 || !formDescription.trim()) return;
+    if (formType === 'Adelanto a trabajador' && (!/^\d{8}$/.test(employeeDni) || !employeeName.trim() || lookupBusy)) return;
 
     addManualTransaction(
       formType,
@@ -149,7 +222,8 @@ export const CashLedgerScreen: React.FC = () => {
       formIsIncome,
       formBankAccountId || undefined,
       undefined,
-      formReferenceNumber || undefined
+      formReferenceNumber || undefined,
+      formType === 'Adelanto a trabajador' ? { dni: employeeDni, name: employeeName.trim(), source: employeeSource } : undefined
     );
 
     setIsAddModalOpen(false);
@@ -157,6 +231,7 @@ export const CashLedgerScreen: React.FC = () => {
     setFormDescription('');
     setFormBankAccountId('');
     setFormReferenceNumber('');
+    lookupGeneration.current++; setLookupBusy(false); setEmployeeDni(''); setEmployeeName(''); setEmployeeSource('manual'); setLookupMessage('');
   };
 
   return (
@@ -165,6 +240,15 @@ export const CashLedgerScreen: React.FC = () => {
       className="flex-1 overflow-y-auto p-4 md:p-6 flex flex-col gap-6 bg-panel-4 select-none"
     >
       {/* Header & Main Actions */}
+      {can('reports.financial') && <section className="rounded-xl border border-edge-outline-2 bg-panel-3 p-4">
+        <button type="button" className="font-bold text-ink-brand" onClick={() => setReportOpen(!reportOpen)}>{reportOpen ? 'Ocultar historial de adelantos' : 'Historial de adelantos por trabajador'}</button>
+        {reportOpen && <div className="mt-3 space-y-3">
+          <form onSubmit={loadAdvanceReport} className="flex flex-wrap items-end gap-2"><label className="text-sm text-ink-body">DNI del trabajador<input aria-label="DNI para historial" value={reportDni} onChange={e => { reportGeneration.current++; setReportBusy(false); setReportDni(e.target.value.replace(/\D/g, '').slice(0, 8)); setReport(null); setReportError(''); }} pattern="[0-9]{8}" required inputMode="numeric" className="block rounded-lg border border-edge-outline-2 bg-panel px-3 py-2" /></label>{[['Desde', reportFrom, setReportFrom], ['Hasta', reportTo, setReportTo]].map(([label, value, setter]) => <label key={label as string} className="text-sm text-ink-body">{label as string}<input type="date" value={value as string} onChange={e => { reportGeneration.current++; setReportBusy(false); setReport(null); setReportError(''); (setter as (value: string) => void)(e.target.value); }} className="block rounded-lg border border-edge-outline-2 bg-panel px-3 py-2" /></label>)}<button disabled={reportBusy} className="rounded-lg border px-3 py-2 text-sm text-ink-brand">{reportBusy ? 'Buscando…' : 'Buscar historial'}</button></form>
+          <p className="text-xs text-ink-muted">Empresa seleccionada, fechas de Lima y adelantos confirmados. Los movimientos pendientes de sincronización no se incluyen.</p>
+          {reportError && <p role="alert" className="text-ink-danger">{reportError}</p>}
+          {report && <div className="space-y-2"><p className="font-bold text-ink-body">Total: S/ {report.total.toFixed(2)} · {report.rows.length} movimientos</p>{report.rows.length === 0 ? <p className="text-sm text-ink-muted">No se encontraron adelantos.</p> : <div className="max-h-72 overflow-auto">{report.rows.map(row => <div key={row.id} className="border-t border-edge-outline-2 py-2 text-sm text-ink-body"><strong>{row.employeeName}</strong> · {new Date(row.timestamp).toLocaleString('es-PE', { timeZone: 'America/Lima' })} · {companies.find(c => c.id === row.companyId)?.name || row.companyId} · S/ {row.amount.toFixed(2)}<div className="text-xs text-ink-muted">{row.bankAccountAlias || 'Efectivo'} · {row.description}{row.referenceNumber ? ` · Ref. ${row.referenceNumber}` : ''} · {row.employeeNameSource === 'consulta' ? 'Nombre consultado' : 'Nombre manual'}</div></div>)}</div>}</div>}
+        </div>}
+      </section>}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <div className="flex items-center gap-3">
@@ -373,6 +457,10 @@ export const CashLedgerScreen: React.FC = () => {
               >
                 Egresos
               </button>
+              <button onClick={() => setTypeFilter('internas')} aria-pressed={typeFilter === 'internas'}
+                className={`px-3 py-1.5 rounded-lg ${typeFilter === 'internas' ? 'bg-surface-gold-2 text-ink-on-accent' : 'text-ink-muted-2'}`}>
+                Internos
+              </button>
             </div>
 
             {/* Search */}
@@ -430,10 +518,10 @@ export const CashLedgerScreen: React.FC = () => {
                           </span>
                           <span>{tx.type}</span>
                         </span>
-                        {tx.bankAccountAlias ? (
+                        {tx.bankAccountId ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-medium text-ink-success bg-surface-success-strong-6 px-1.5 py-0.5 rounded border border-edge-success-2 w-max">
                             <span className="material-symbols-outlined text-[11px]">account_balance</span>
-                            {tx.bankAccountAlias}
+                            {tx.bankAccountAlias || 'Cuenta bancaria'}
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 text-[10px] font-medium text-ink-muted-3 bg-surface-neutral-3 px-1.5 py-0.5 rounded w-max">
@@ -445,6 +533,7 @@ export const CashLedgerScreen: React.FC = () => {
                     </td>
                     <td className="py-3.5 px-3 text-ink-body">
                       <div className="font-medium">{tx.description}</div>
+                      {tx.employeeDni && <div className="text-xs text-ink-body">{tx.employeeName} · DNI {tx.employeeDni} · {tx.employeeNameSource === 'consulta' ? 'Nombre consultado' : 'Nombre manual'}</div>}
                       <div className="flex items-center gap-3 text-[11px] text-ink-muted-3 mt-0.5">
                         {tx.paymentMethod && <span>Método: {tx.paymentMethod}</span>}
                         {tx.referenceNumber && (
@@ -469,6 +558,7 @@ export const CashLedgerScreen: React.FC = () => {
                           className="rounded-lg border border-edge-outline-2 px-2 py-1 text-xs text-ink-brand hover:bg-panel-3 disabled:opacity-50"
                           title="Requiere conexión y PIN de administrador">Corregir medio de pago</button>
                       )}
+                      {productionCompanies[tx.companyId ?? ''] && tx.orderId && tx.isIncome && <button type="button" className="ml-2 rounded-lg border px-2 py-1 text-xs" onClick={()=>setReceiptTransaction(tx)}>Comprobante</button>}
                       {fiscalEnabled && tx.orderId && <button type="button" className="ml-2 rounded-lg border px-2 py-1 text-xs" onClick={()=>setFiscalTransaction(tx)}>Documento de prueba</button>}
                       {tx.dinerBillId && <button type="button" onClick={() => void openDinerTicket(tx)} className="ml-2 rounded-lg border border-edge-outline-2 px-2 py-1 text-xs text-ink-brand hover:bg-panel-3">Ver ticket</button>}
                     </td>
@@ -481,6 +571,7 @@ export const CashLedgerScreen: React.FC = () => {
       </div>
 
       {ticketError && <p role="alert" className="p-3 text-ink-danger">{ticketError}</p>}
+      {receiptTransaction?.orderId && receiptTransaction.companyId && <div role="dialog" aria-modal="true" aria-label="Comprobante electrónico" className="fixed inset-0 z-50 flex items-center justify-center bg-surface-scrim p-4"><div className="bg-panel text-ink-body rounded-xl p-4 max-w-lg w-full max-h-[90vh] overflow-auto"><button type="button" className="min-h-11 mb-3 px-3 border rounded-lg" onClick={()=>setReceiptTransaction(null)}>Cerrar</button><ElectronicReceiptPanel companyId={receiptTransaction.companyId} orderId={receiptTransaction.orderId} billId={receiptTransaction.dinerBillId??undefined} paid /></div></div>}
       {fiscalTransaction?.orderId && <div role="dialog" aria-modal="true" aria-label="Documento de prueba" className="fixed inset-0 z-50 flex items-center justify-center bg-surface-scrim p-4"><div className="bg-panel text-ink-body rounded-xl p-4 max-w-lg w-full max-h-[90vh] overflow-auto"><button type="button" className="min-h-11 mb-3 px-3 border rounded-lg" onClick={()=>setFiscalTransaction(null)}>Cerrar</button><FiscalDocumentActions companyId={fiscalTransaction.companyId} orderId={fiscalTransaction.orderId} billId={fiscalTransaction.dinerBillId??undefined} paid /></div></div>}
       {historicalBill && <DinerReceiptModal bill={historicalBill} company={companies.find((company) => company.id === historicalBill.companyId)} tableNumber={historicalBill.tableNumber} orderNumber={historicalBill.order?.ticketNumber} onClose={() => setHistoricalBill(null)} />}
 
@@ -592,12 +683,20 @@ export const CashLedgerScreen: React.FC = () => {
                   ) : (
                     <>
                       <option value="Pago Proveedor">Pago a Proveedor de Insumos</option>
+                      <option value="Adelanto a trabajador">Adelanto a trabajador</option>
                       <option value="Caja Chica">Gasto Operativo Menor (Caja Chica)</option>
                       <option value="Retiro de Caja">Retiro Parcial / Bóveda</option>
                     </>
                   )}
                 </select>
               </div>
+
+              {formType === 'Adelanto a trabajador' && !formIsIncome && <div className="space-y-2 rounded-xl border border-edge-outline-2 p-3">
+                <label className="block text-xs font-bold text-ink-muted-2">DNI del trabajador *<input required inputMode="numeric" pattern="[0-9]{8}" value={employeeDni} onChange={e => { lookupGeneration.current++; setLookupBusy(false); setEmployeeDni(e.target.value.replace(/\D/g, '').slice(0, 8)); setEmployeeName(''); setEmployeeSource('manual'); setLookupMessage(''); }} className="mt-1 block w-full rounded-lg border border-edge-outline-2 bg-panel-3 px-3 py-2 text-ink-body" /></label>
+                <button type="button" disabled={!/^\d{8}$/.test(employeeDni) || lookupBusy} onClick={() => void lookupEmployee()} className="rounded-lg border border-edge-outline-2 px-3 py-2 text-sm text-ink-brand disabled:opacity-50">{lookupBusy ? 'Consultando…' : 'Consultar DNI'}</button>
+                <p role="status" className="text-xs text-ink-muted">{lookupMessage || 'También puede ingresar el nombre manualmente.'}</p>
+                <label className="block text-xs font-bold text-ink-muted-2">Nombre completo *<input required maxLength={200} value={employeeName} onChange={e => { lookupGeneration.current++; setLookupBusy(false); setEmployeeName(e.target.value); setEmployeeSource('manual'); setLookupMessage('Nombre ingresado manualmente.'); }} className="mt-1 block w-full rounded-lg border border-edge-outline-2 bg-panel-3 px-3 py-2 text-ink-body" /></label>
+              </div>}
 
               {/* Source Account: Cash Register vs Bank Account */}
               <div>
@@ -610,12 +709,14 @@ export const CashLedgerScreen: React.FC = () => {
                   className="w-full bg-panel-3 border border-edge-outline-2 rounded-xl px-3 py-2 text-[13px] text-ink-body focus:border-edge-info-6 focus:outline-none"
                 >
                   <option value="">Caja Chica Efectivo (Gaveta de Caja)</option>
-                  {filteredBankAccounts.map((b) => (
+                  {can('banks.manage') && filteredBankAccounts.filter(b => b.companyId === (activeCompanyId === 'todas' ? 'el-tayta' : activeCompanyId) && b.isActive && !b.isDeleted && b.currency === 'PEN').map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.bankName} - {b.alias} (Saldo: S/ {b.currentBalance.toFixed(2)})
                     </option>
                   ))}
+                  {!can('banks.manage') && manualAccounts.map(b => <option key={b.id} value={b.id}>{b.bankName} - {b.alias}</option>)}
                 </select>
+                {manualAccountsError && <p role="status" className="mt-1 text-xs text-ink-danger">{manualAccountsError}</p>}
               </div>
 
               {/* Amount */}

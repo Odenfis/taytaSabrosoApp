@@ -14,6 +14,10 @@ try {
   await admin.$executeRawUnsafe('CREATE DATABASE [' + database + ']'); created = true;
   await run(['node_modules/prisma/build/index.js', 'migrate', 'deploy']);
   await run(['--import', 'tsx', 'tests/fiscal.sql.ts']);
+  await run(['--import', 'tsx', 'tests/fiscal-production.sql.ts']);
+  await run(['--import', 'tsx', 'tests/fiscal-emission.sql.ts']);
+  await run(['--import', 'tsx', 'tests/fiscal-credit.sql.ts']);
+  if (process.argv.includes('--browser')) await run(['--import', 'tsx', 'tests/fiscal-emission-browser.sql.ts']);
 } finally {
   if (created) { await admin.$executeRawUnsafe('ALTER DATABASE [' + database + '] SET SINGLE_USER WITH ROLLBACK IMMEDIATE'); await admin.$executeRawUnsafe('DROP DATABASE [' + database + ']'); console.log('Base temporal eliminada.'); }
   await admin.$disconnect();

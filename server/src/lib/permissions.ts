@@ -5,22 +5,22 @@ export type PosRole = typeof POS_ROLES[number];
 
 export const POS_PERMISSIONS = [
   'tables.read', 'tables.manage', 'orders.read', 'orders.modify', 'orders.dispatch', 'orders.mark_for_billing',
-  'payments.read', 'payments.collect', 'payments.correct',
+  'payments.read', 'payments.collect', 'payments.correct', 'fiscal.correct',
   'cash.read', 'cash.manual', 'cash.close',
   'purchases.read', 'purchases.manage', 'inventory.read', 'inventory.manage',
   'products.sale_read', 'products.manage', 'recipes.manage',
-  'banks.manage', 'reports.financial', 'users.manage', 'security.manage', 'company.read', 'printers.read', 'printers.manage',
+  'envelopes.manage', 'banks.manage', 'reports.financial', 'users.manage', 'security.manage', 'company.read', 'printers.read', 'printers.manage',
 ] as const;
 export type PosPermission = typeof POS_PERMISSIONS[number];
 
 const manager: readonly PosPermission[] = [
   'tables.read', 'tables.manage', 'orders.read', 'orders.modify', 'orders.dispatch', 'orders.mark_for_billing',
-  'payments.read', 'payments.collect', 'payments.correct', 'cash.read', 'cash.manual', 'cash.close',
+  'payments.read', 'payments.collect', 'payments.correct', 'fiscal.correct', 'cash.read', 'cash.manual', 'cash.close',
   'purchases.read', 'purchases.manage', 'inventory.read', 'inventory.manage',
   'products.sale_read', 'products.manage', 'recipes.manage', 'company.read', 'printers.read',
 ];
 const cashier: readonly PosPermission[] = [
-  'tables.read', 'orders.read', 'products.sale_read', 'payments.read', 'payments.collect', 'payments.correct',
+  'tables.read', 'orders.read', 'orders.modify', 'orders.dispatch', 'orders.mark_for_billing', 'products.sale_read', 'payments.read', 'payments.collect', 'payments.correct',
   'cash.read', 'cash.manual', 'cash.close', 'company.read', 'printers.read',
 ];
 const waiter: readonly PosPermission[] = [

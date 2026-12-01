@@ -5,9 +5,15 @@ import { prisma } from '../lib/prisma.js';
 import { AppError, plain } from '../lib/utils.js';
 import { calculateFiscalLines, fiscalCents } from '../lib/fiscal-document.js';
 import { auditOperation, type OperationActor } from '../lib/operation-audit.js';
+import { limaDateTime } from '../lib/fiscal-text.js';
+
+/** Boleta a «clientes varios»: DNI genérico admitido solo hasta este importe. */
+export const ANONYMOUS_RECEIPT_LIMIT_CENTS = 70000;
+export const ANONYMOUS_RECIPIENT_ID = '00000000';
 
 export const fiscalProfileSchema = z.object({
   mode: z.literal('test'), ruc: z.string().regex(/^\d{11}$/), name: z.string().trim().min(1).max(200),
+  tradeName: z.string().trim().min(1).max(100).optional(), phone: z.string().trim().max(30).optional(),
   address: z.string().trim().min(1).max(200), ubigeo: z.string().regex(/^\d{6}$/), establishment: z.string().regex(/^\d{4}$/),
   invoiceSeries: z.string().regex(/^F[A-Z0-9]{3}$/), receiptSeries: z.string().regex(/^B[A-Z0-9]{3}$/),
   rateBasisPoints: z.number().int().min(1).max(10000), effectiveFrom: z.string().date(), effectiveTo: z.string().date(),
@@ -49,7 +55,7 @@ export async function prepareFiscalDocument(companyId: string, input: FiscalPrep
     const profile = await tx.fiscalProfile.findUnique({where:{companyId}});
     if (!profile) throw new AppError('Configure el emisor de prueba.',409,'FISCAL_PROFILE_REQUIRED');
     const config = fiscalProfileSchema.parse(JSON.parse(profile.configuration));
-    const date = new Intl.DateTimeFormat('en-CA',{timeZone:'America/Lima',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    const { date, time } = limaDateTime();
     if (date < config.effectiveFrom || date > config.effectiveTo) throw new AppError('Configuración fuera de vigencia.',409,'FISCAL_PROFILE_EXPIRED');
     const order = await tx.order.findUnique({where:{id:input.orderId},include:{items:true,dinerBills:true}});
     if (!order || order.companyId !== companyId || order.isDeleted) throw new AppError('Comanda no disponible.',404,'NOT_FOUND');
@@ -64,10 +70,11 @@ export async function prepareFiscalDocument(companyId: string, input: FiscalPrep
     if (await tx.fiscalTestDocument.findUnique({where:{sourceKey}})) throw new AppError('Ya existe un documento de prueba para esta venta o cuenta.',409,'FISCAL_SOURCE_EXISTS');
     const calculation = calculateFiscalLines(lines, config.rateBasisPoints);
     if (calculation.totalCents !== fiscalCents(total)) throw new AppError('Importes históricos requieren revisión antes de preparar el documento.',409,'FISCAL_TOTAL_MISMATCH');
+    if (input.documentType === '03' && input.recipientId === ANONYMOUS_RECIPIENT_ID && calculation.totalCents > ANONYMOUS_RECEIPT_LIMIT_CENTS) throw new AppError('Boletas mayores a S/ 700 requieren DNI del cliente.',409,'FISCAL_RECIPIENT_REQUIRED');
     const series = input.documentType === '01' ? config.invoiceSeries : config.receiptSeries;
     const sequence = await tx.numberingSequence.upsert({where:{companyId_entity:{companyId,entity:`fiscal-test:${series}`}},create:{companyId,entity:`fiscal-test:${series}`,lastNumber:1},update:{lastNumber:{increment:1}}});
     const number = `${series}-${sequence.lastNumber}`;
-    const snapshot = { mode:'test', date, number, documentType:input.documentType, profileVersion:profile.version, emitter:config, recipient:{name:input.recipientName,id:input.recipientId,address:input.recipientAddress}, calculation, source:{orderId:order.id,billId:input.billId ?? null,ticketNumber:order.ticketNumber} };
+    const snapshot = { mode:'test', date, time, number, documentType:input.documentType, profileVersion:profile.version, emitter:config, recipient:{name:input.recipientName,id:input.recipientId,address:input.recipientAddress}, calculation, source:{orderId:order.id,billId:input.billId ?? null,ticketNumber:order.ticketNumber} };
     const doc = await tx.fiscalTestDocument.create({data:{id:randomUUID(),companyId,orderId:order.id,billId:input.billId,sourceKey,requestKey:input.requestKey,requestHash:hash,number,documentType:input.documentType,snapshot:JSON.stringify(snapshot)}});
     await auditOperation(tx,actor,companyId,'preparar_fiscal_prueba',doc.id);
     return doc;

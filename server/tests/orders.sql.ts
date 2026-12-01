@@ -189,7 +189,7 @@ await check('precio de 45 se cobra por 45 y libro de caja registra 45', async ()
   const priced = await prisma.product.create({ data: { id: id(), companyId, name: 'Plato con IGV', description: '', image: '', category: 'platos', price: 45, available: true } });
   const opened = await open();
   const withPrice = await orders.addItemToOrder(opened.id, { productId: priced.id, quantity: 1 });
-  assert.deepEqual([Number(withPrice.subtotal), Number(withPrice.igv), Number(withPrice.total)], [38.14, 6.86, 45]);
+  assert.deepEqual([Number(withPrice.subtotal), Number(withPrice.igv), Number(withPrice.total)], [40.72, 4.28, 45]);
   await orders.sendToKitchen(opened.id);
   const paymentInput = { paymentMethod: 'Efectivo', amountReceived: 50, clientOpId: id() };
   const paymentActor = { userId: 'cajero-test', deviceId: 'terminal-test' };
@@ -589,6 +589,17 @@ try {
     assert.equal(ownAudit[0].offlineAction, 'cash.manual');
     assert.equal(await prisma.offlineAssumptionAudit.count({ where: { clientOpId: ownId } }), 0);
 
+    const advanceId = id();
+    const advance = { ...cashBody(advanceId, 3, 'Adelanto firmado'), type: 'Adelanto a trabajador', isIncome: false, employeeDni: '01234567', employeeName: 'Persona Prueba', employeeNameSource: 'manual' };
+    const advanceBody = { ...advance, __proof: signed(advanceId, advance) };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await fetch(url + '/api/operations/transactions', { method: 'POST', headers: { ...authorHeaders, 'x-offline-replay': '1' }, body: JSON.stringify(advanceBody) });
+      assert.equal(response.status, 201);
+    }
+    const saved = await prisma.transaction.findUniqueOrThrow({ where: { clientOpId: advanceId } });
+    assert.deepEqual([saved.employeeDni, saved.employeeName, saved.employeeNameSource], ['01234567', 'Persona Prueba', 'manual']);
+    assert.equal(await prisma.operationAudit.count({ where: { entityId: saved.id, action: 'crear_movimiento_caja' } }), 1);
+
     // Un replay sin prueba no se ejecuta ni escribe: la cola no puede saltarse la autoría.
     const unsignedId = id();
     const unsigned = await fetch(url + '/api/operations/transactions', {
@@ -700,6 +711,8 @@ try {
     assert.equal(readReplay.status, 403);
     assert.equal((await readReplay.json()).error.code, 'OFFLINE_PROOF_REQUIRED');
 
+    // Repetir el flujo firmado con el rol Cajero y sus permisos de comanda.
+    await prisma.user.update({ where: { id: authorId }, data: { role: 'Cajero' } });
     // La apertura firmada y el vaciado de sus ítems viajan con pruebas propias.
     const openId = id();
     const openProof = signEnvelope({
@@ -824,6 +837,8 @@ try {
     assert.ok(!(await paymentSummary(cid,true)).rows.some(r=>r.id===method.id));
   });
   console.log(passed + ' escenarios de pedidos SQL/API/realtime aprobados.');
+  await check('sobres, concurrencia, historial y arqueo', async () => (await import('./envelopes.sql.js')).checkEnvelopes());
+  await check('adelantos en efectivo y cuenta, validación, reintento y auditoría', async () => (await import('./advances.sql.js')).checkAdvances());
   if (process.argv.includes('--roles')) {
     await new Promise<void>((resolve, reject) => {
       const child = spawn(process.execPath, ['--import', 'tsx', 'scripts/test-browser-roles.mjs'], {

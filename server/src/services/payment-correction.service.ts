@@ -1,3 +1,4 @@
+import { lockCompanyCash, requireDrawerFunds } from '../lib/cash-lock.js';
 import bcrypt from 'bcryptjs';
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
@@ -48,6 +49,7 @@ export async function correctPayment(input: CorrectPaymentInput, actor?: Operati
   if (input.supervisorPin === '1004') throw new AppError('El administrador debe cambiar el PIN inicial en Configuración antes de autorizar correcciones.', 403, 'DEFAULT_SUPERVISOR_PIN');
 
   const result = await prisma.$transaction(async (db) => {
+    await lockCompanyCash(db, subject.companyId!);
     // Serializes all corrections of the same sale, even from different terminals.
     await db.$queryRaw`SELECT [id] FROM [dbo].[transacciones] WITH (UPDLOCK, HOLDLOCK) WHERE [id] = ${input.transactionId}`;
     const prior = await db.paymentCorrection.findUnique({ where: { id: input.correctionId } });
@@ -103,6 +105,7 @@ export async function correctPayment(input: CorrectPaymentInput, actor?: Operati
     const shift = await db.companyShift.findUnique({ where: { companyId: order.companyId } });
     const closedShift = !shift || transaction.timestamp < shift.openedUtc || transaction.shift !== shift.currentShift;
     const cashDelta = (transaction.bankAccountId ? 0 : -amount) + (newBankId ? 0 : amount);
+    if (cashDelta < 0) await requireDrawerFunds(db,order.companyId,-cashDelta);
     let adjustmentTransactionId: string | null = null;
     if (closedShift && cashDelta !== 0) {
       const now = new Date();

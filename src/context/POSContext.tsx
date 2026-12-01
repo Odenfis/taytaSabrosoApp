@@ -251,7 +251,8 @@ interface POSContextType {
     isIncome: boolean,
     bankAccountId?: string,
     customPaymentMethodId?: string,
-    referenceNumber?: string
+    referenceNumber?: string,
+    employee?: { dni: string; name: string; source: 'consulta' | 'manual' }
   ) => void;
   correctSalePayment: (transaction: Transaction, correctionId: string, newMethodId: string, referenceNumber: string, reason: string, supervisorPin: string) => Promise<void>;
   addNewTable: (number: string, capacity: number, zone: Zone) => void;
@@ -3162,7 +3163,8 @@ export const POSProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     isIncome: boolean,
     bankAccountId?: string,
     _customPaymentMethodId?: string,
-    referenceNumber?: string
+    referenceNumber?: string,
+    employee?: { dni: string; name: string; source: 'consulta' | 'manual' }
   ) => {
     if (!allowAction('cash.manual')) return;
     const now = new Date();
@@ -3203,6 +3205,9 @@ export const POSProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       bankAccountId,
       bankAccountAlias,
       referenceNumber,
+      employeeDni: employee?.dni,
+      employeeName: employee?.name,
+      employeeNameSource: employee?.source,
       shift: currentCompanyShift,
     };
 
@@ -3224,6 +3229,9 @@ export const POSProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         bankAccountId: bankAccountId || undefined,
         customPaymentMethodId: _customPaymentMethodId || undefined,
         referenceNumber: referenceNumber || undefined,
+        employeeDni: employee?.dni,
+        employeeName: employee?.name,
+        employeeNameSource: employee?.source,
         clientOpId,
       },
       endpointOp: async () => {
@@ -3236,6 +3244,9 @@ export const POSProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           bankAccountId: bankAccountId || undefined,
           customPaymentMethodId: _customPaymentMethodId || undefined,
           referenceNumber: referenceNumber || undefined,
+          employeeDni: employee?.dni,
+          employeeName: employee?.name,
+          employeeNameSource: employee?.source,
           clientOpId,
         });
         const serverTx = mapTransaction(res);
@@ -4436,7 +4447,7 @@ Doble Alto: PEDIDO EXPRESS #8841
     let cashEgresos = 0;
 
     filteredTransactions.forEach((tx) => {
-      const isReclassification = tx.type === 'Reclasificación de Pago';
+      const isReclassification = tx.type === 'Reclasificación de Pago' || tx.type === 'Transferencia interna';
       const inCurrentShift = !!tx.companyId && tx.timestamp >= companyShiftOpenedUtc[tx.companyId] && (!tx.shift || tx.shift === companyShifts[tx.companyId]);
       const includeTotals = currentUser?.role === 'Administrador' || inCurrentShift;
       if (tx.isIncome) {
@@ -4470,10 +4481,10 @@ Doble Alto: PEDIDO EXPRESS #8841
       (o) => cid === 'todas' || o.companyId === cid
     );
 
-    const totalSales = txs.filter((t) => t.isIncome && t.type !== 'Reclasificación de Pago').reduce((sum, t) => sum + t.amount, 0);
+    const totalSales = txs.filter((t) => t.isIncome && t.type !== 'Reclasificación de Pago' && t.type !== 'Transferencia interna').reduce((sum, t) => sum + t.amount, 0);
     const totalPurchases = purs.reduce((sum, p) => sum + p.total, 0);
     const operatingExpenses = txs
-      .filter((t) => !t.isIncome && t.type !== 'Pago Proveedor' && t.type !== 'Reclasificación de Pago')
+      .filter((t) => !t.isIncome && t.type !== 'Pago Proveedor' && t.type !== 'Reclasificación de Pago' && t.type !== 'Transferencia interna')
       .reduce((sum, t) => sum + t.amount, 0);
 
     // Calculate theoretical cost of sold dishes from recipes

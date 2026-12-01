@@ -19,7 +19,7 @@ Con app/web detenidos, aplicar exclusivamente `prisma migrate deploy` y verifica
 ## Aceptación en el cliente (pendiente de visita)
 
 - HTTPS válido y confiable en cada terminal; `window.isSecureContext` verdadero y WebCrypto disponible. Mantener URL, perfil y almacenamiento del navegador. No distribuir la clave privada de Caddy.
-- En ambas empresas: mozo abre/edita cualquier mesa autorizada, despacha y marca por cobrar; cajera consulta sin editar, cobra directo/dividido, efectivo y medio bancario, registra caja y cierra turno; jefe administra catálogo, recetas, compras e inventario; administrador gestiona usuarios y autoriza corrección con PIN.
+- En ambas empresas: mozo abre/edita cualquier mesa autorizada, despacha y marca por cobrar; cajera abre y edita comandas, despacha, marca por cobrar y cobra directo/dividido, efectivo y medio bancario, registra caja y cierra turno; jefe administra catálogo, recetas, compras e inventario; administrador gestiona usuarios y autoriza corrección con PIN.
 - Confirmar impresión física térmica y cocina, referencias/vuelto/tickets; mesa libre en dos terminales tras el último abono, sin liberarla por pagos parciales.
 - Verificar prohibiciones, cambio de usuario sin datos anteriores, revocación de sesión y alcance por empresa.
 - Corte de red y recuperación: conservar autor, revisar/asumir con administrador cuando proceda, reiniciar navegador tras apertura confirmada, sin duplicar orden ni pagos. No eliminar pendientes para aprobar la prueba.
@@ -34,8 +34,8 @@ Si falla una migración o validación, mantener detenidas las ventas. Conservar 
 | Perfil | Trabajo habitual | Límites |
 |---|---|---|
 | Administrador | Todo; usuarios y claves en Configuración → Seguridad | Gestión global requiere administrador sin restricción de empresa |
-| Jefe de restaurante | Pedidos, cobros, caja, productos, recetas, compras, stock y mesas físicas | Sin bancos, rentabilidad global ni usuarios |
-| Cajero (cajera) | Consultar pedido, cobrar, movimientos de caja y cierre | Sin editar pedido/catálogo/stock; corrección exige PIN administrativo |
+| Jefe de restaurante | Pedidos, cobros, caja, productos, recetas, compras, stock, mesas físicas y «Corregir comprobante» electrónico | Sin bancos, rentabilidad global ni usuarios |
+| Cajero (cajera) | Abrir y gestionar comandas, despachar, cobrar, movimientos de caja y cierre | Sin administrar catálogo/stock ni corregir comprobantes electrónicos; corrección de medio de pago exige PIN administrativo |
 | Mesero (mozo) | Cualquier mesa de su empresa, pedidos, cocina y marcar por cobrar | Sin cobros, caja ni cifras financieras; ve precios y total del pedido |
 
 Cambios de perfil, empresa, PIN o estado cierran las sesiones afectadas. Las operaciones offline preservan su autor: un cambio de usuario no autoriza su envío. Los tickets continúan siendo internos; esta fase no incorpora facturación electrónica.
@@ -45,3 +45,5 @@ Cambios de perfil, empresa, PIN o estado cierran las sesiones afectadas. Las ope
 En Configuración → Usuarios, el administrador global puede seleccionar una cuenta y elegir **Archivar usuario**. Tras confirmar se cierra su acceso; las ventas, auditorías y operaciones offline permanecen. La vista **Archivados** permite buscar y restaurar. Para restaurar se requiere un PIN nuevo y único; la cuenta vuelve inactiva hasta revisar perfil y empresa y activarla explícitamente. La suspensión temporal continúa disponible mediante «Usuario activo».
 
 Antes de archivar, revise las colas en las terminales conocidas. Si quedan operaciones firmadas, un administrador global puede revisarlas y asumirlas expresamente; las que no tengan autor verificable requieren conciliación. Archivar no elimina ni anonimiza datos históricos.
+
+**Sobres de ahorro.** El administrador consulta y gestiona los sobres de su empresa con conexión al servidor. Los perfiles con acceso a caja ven el movimiento interno de gaveta dentro de su alcance habitual. El detalle de los sobres y sus saldos requiere el permiso administrativo de sobres.

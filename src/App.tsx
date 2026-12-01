@@ -20,6 +20,7 @@ import { PurchasesScreen } from './components/PurchasesScreen';
 import { ProductsScreen } from './components/ProductsScreen';
 import { RecipesScreen } from './components/RecipesScreen';
 import { ExpenseRatiosScreen } from './components/ExpenseRatiosScreen';
+import { EnvelopeScreen } from './components/EnvelopeScreen';
 import { BankAccountsScreen } from './components/BankAccountsScreen';
 import { ShiftModal } from './components/ShiftModal';
 import { PrinterTestModal } from './components/PrinterTestModal';
@@ -83,6 +84,7 @@ const MainLayout: React.FC = () => {
           {currentScreen === 'recetas' && <RecipesScreen />}
           {currentScreen === 'ratios' && <ExpenseRatiosScreen />}
           {currentScreen === 'movimientos' && <CashLedgerScreen />}
+          {currentScreen === 'sobres' && <EnvelopeScreen />}
           {currentScreen === 'bancos' && <BankAccountsScreen />}
           {currentScreen === 'reportes' && <ReportsScreen />}
           {currentScreen === 'configuracion' && <SettingsScreen />}

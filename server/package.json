@@ -35,6 +35,7 @@
     "fflate": "^0.8.3",
     "jsonwebtoken": "^9.0.3",
     "pdfkit": "^0.20.2",
+    "qrcode": "1.5.4",
     "socket.io": "^4.8.4",
     "xml-crypto": "^6.4.0",
     "zod": "^4.5.4"
@@ -46,6 +47,7 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.14.0",
     "@types/pdfkit": "^0.17.7",
+    "@types/qrcode": "1.5.5",
     "prisma": "^6.12.0",
     "tsx": "^4.19.2",
     "typescript": "~5.8.2"

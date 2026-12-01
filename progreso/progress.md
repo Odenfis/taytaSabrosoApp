@@ -1,3 +1,51 @@
+## 2026-11-22 — Corrección de comprobante solo para Jefe y Administrador
+
+«Corregir comprobante» y «Emitir nuevo comprobante» (ruta `POST /api/fiscal-production/documents/:id/correction`) pasan del permiso `payments.correct` al nuevo `fiscal.correct`, que tienen Jefe de restaurante y Administrador. El Cajero ya no ve el botón y la API le responde 403; conserva «Corregir medio de pago» del Libro de Caja. «Anular con nota de crédito» sigue solo para Administrador. Sin migración. Responde la consulta #15 de `facturacion-pruebas.md`.
+
+Pasaron 101 pruebas del servidor (con aserciones nuevas de `fiscal.correct`), las pruebas frontend, TypeScript y compilaciones; la regresión de pedidos/roles en SQL temporal y Chrome con 195 rechazos por permisos (uno más que antes: Cajero en la corrección) y la suite fiscal SQL completa, incluida la de notas de crédito. Bases temporales eliminadas. Cliente sin actualizar; cambio sin commit.
+
+## 2026-11-22 — IGV de restaurantes en el ticket interno
+
+La comanda, la pantalla de cobro, el ticket interno (pantalla, imagen para WhatsApp) y la cuenta por comensal mostraban «IGV incluido (18%)» y desglosaban al 18 %. Ahora el desglose es al 10,5 % por plato, con los mismos importes que el comprobante electrónico (FF01-1038: 172.85 + 18.15). Los tickets ya cobrados conservan sus montos y se rotulan con el porcentaje que les corresponde. Compras siguen al 18 %. El total cobrado y la caja no cambian. La tasa de 2027 queda en una constante a confirmar con el contador. Pasaron 85 pruebas frontend, 101 del servidor y la regresión de pedidos/roles en SQL temporal y Chrome.
+
+## 2026-11-22 — Facturación electrónica F7: nota de crédito y corrección
+
+Nota de crédito 07 de producción por el total. Caja podía «Corregir comprobante» (desde el mismo día, solo Jefe y Administrador) (nota más comprobante nuevo con los mismos importes, p. ej. boleta a clientes varios → factura) y el administrador puede «Anular con nota de crédito» sin reemplazo. Sin cambios en venta, caja ni pagos; sin migración nueva. Las notas esperan firma y envío (F3/F4), que debe respetar el orden original → nota → reemplazo. Comunicación de baja y resumen diario quedan pendientes de lo que indique el contador. Pasaron 101 pruebas del servidor, 83 del frontend, suites fiscales SQL y de navegador (nueva suite de notas de crédito) y regresión de pedidos/roles (194 rechazos). Cliente sin actualizar.
+
+## 2026-11-22 — Facturación electrónica F5: emisión posterior al cobro
+
+Comprobante preparado automáticamente por venta o cuenta cobrada después de activar la emisión (nunca para ventas anteriores), con margen para datos de factura, «Emitir ahora», boleta a clientes varios por defecto, pendientes con motivo y pestaña de administración. Sin cambios en los servicios de cobro. Los documentos esperan firma y envío (F3/F4, requieren certificado y usuario SOL). Pasaron 101 pruebas del servidor, 83 del frontend, suites fiscales SQL y de navegador (incluida la nueva con la emisión encendida), regresión de pedidos/roles y `backup:verify`. Cliente sin actualizar.
+
+## 2026-11-22 — Facturación electrónica F6: ticket 80 mm y A4
+
+Representación impresa generada en el servidor como PDF de 80 mm (largo ajustado) y A4, con el formato de los comprobantes actuales, QR SUNAT vectorial, hash, monto en letras y enlace de consulta. El laboratorio de pruebas usa el mismo diseño con marca de prueba; nuevo botón «Ver ticket 80 mm / Imprimir». Se añadió `qrcode@1.5.4`. Pasaron 101 pruebas del servidor, 83 del frontend, suite fiscal SQL con Chrome (tras recompilar `dist`) y decodificación de los QR de muestra. Falta prueba en la impresora térmica real. Producción sigue apagada.
+
+## 2026-11-22 — Facturación electrónica F2: modelo de producción
+
+Migración aditiva 0022 con perfil productivo por empresa (apagado por defecto) y tabla de comprobantes reales separada de las pruebas; numeración por serie desde el correlativo inicial, series bloqueadas después del primer comprobante y RUC validado contra la empresa. Rutas `/api/fiscal-production` solo con `FISCAL_PROD_ENABLED=true`, forzado a false en Compose. Pasaron TypeScript, 98 pruebas del servidor, suite SQL fiscal (incluida la nueva de producción), regresión de pedidos/roles con Chrome y `backup:verify` sobre copia restaurada. Sin interfaz todavía; base de desarrollo y cliente sin migrar.
+
+## 2026-11-22 — Facturación electrónica: revisión con comprobantes reales y F1
+
+Se revisaron fichas RUC, XML/PDF y tickets reales de ambas empresas emitidos por el sistema anterior. Ambos RUC son emisores electrónicos (factura y boleta) y firman con su propio Certificado Digital Tributario. Decisiones: envío directo a SUNAT, series nuevas y piloto con El Tayta. Se aplicó F1 del plan (XML alineado con comprobantes aceptados, firma SHA-256 o SHA-1, monto en letras, QR/hash) sin migraciones ni cambios en cobro. Pasaron TypeScript de servidor y frontend y 98 pruebas del servidor. La suite SQL fiscal también pasó en base temporal, ya eliminada. Consultas enviadas al cliente; en espera de respuesta. Producción continúa bloqueada; requisitos del cliente y fases en [facturacion-pruebas.md](facturacion-pruebas.md).
+
+## 2026-11-19 — Claridad visual de cuentas por comensal
+
+Las cuentas seleccionadas en reparto y cobro destacan con fondo, borde y texto; los platos indican disponibilidad y unidades asignadas a la cuenta. Se conserva la posibilidad de quitar unidades asignadas aunque ya no queden disponibles, y el campo de operación muestra el ejemplo del cobro general. No se modificó la lógica de reparto ni pagos.
+
+Pasaron TypeScript, compilación, 83 pruebas frontend y 33 escenarios SQL/API/realtime de pedidos. En Chrome, con base temporal, se revisaron capturas de reparto y cobro en claro y oscuro y se probó retirar y asignar unidades, confirmar el reparto y registrar un abono con referencia y ticket; también pasaron controles de roles y pendientes. La base temporal se eliminó. La navegación con lector de pantalla y los tamaños adicionales de laptop quedan pendientes de comprobación. No se actualizó el cliente.
+
+## 2026-11-19 — Categoría inicial de comanda
+
+La pantalla de comanda inicia con «Todos» seleccionado al montarse. La selección manual, búsqueda y filtro de empresa conservan su lógica. Pasaron TypeScript, compilación, 83 pruebas frontend y la regresión de pedidos y roles en SQL temporal/Chrome; la base temporal se eliminó. La selección de categorías y búsqueda no se verificó específicamente en un recorrido visual. El cambio permanece local, junto con los permisos de Cajero, pendiente de entrega al cliente.
+
+## 2026-11-19 — Comandas para Cajero
+
+El rol Cajero recibe los permisos compartidos `orders.modify`, `orders.dispatch` y `orders.mark_for_billing`, además de sus permisos anteriores de cobro y caja. Puede abrir y gestionar comandas como Mesero; se mantienen las restricciones de empresa y de gestión de catálogo, inventario, mesas y usuarios. La comanda muestra «Atendido por» sin atribuir un rol fijo. No hay migración ni cambios de esquema. Se actualizaron la guía de roles y la aceptación del cliente.
+
+Verificados lint y compilaciones, 83 pruebas frontend y 90 servidor; 33 escenarios SQL/API/realtime de pedidos, incluido replay firmado de apertura y productos con Cajero y reintento sin duplicación. En ambas empresas sesiones reales de Cajero editaron, despacharon y cobraron comandas iniciadas por Cajero y Mesero, con cobro directo/dividido, notas y cantidades. También se verificaron por API apertura de venta rápida y adición/retiro de producto. La suite de roles comprobó 156 rechazos por permisos y empresa, acceso visual a controles de comanda, cola ajena, cierre pendiente y recuperación en Chrome; la base temporal se eliminó. Los errores de auditoría provocados son pruebas de rollback. Una ejecución de Chrome se interrumpió por fuentes externas y la repetición sin esperar fuentes terminó correctamente.
+
+Pendiente comprobar con usuarios y terminales reales del cliente, incluida venta rápida y recorrido completo offline; no se ha instalado este cambio allí. No se ha verificado en esta sesión el estado final de la actualización anterior del cliente.
+
 ## 2026-11-17 — Preparación de actualización del cliente por porciones
 
 El usuario informó que sus pruebas locales parecen satisfactorias y solicitó preparar el proceso de actualización, dejando la instalación para una etapa posterior. Revisado el actualizador existente: exige commit exacto, respaldo y revisión de colas, comprueba roles y aplica migraciones sin inicializador; conciliaciones de stock y mesas permanecen separadas. Compose fuerza ambas opciones fiscales de prueba y envío beta a false. Pendiente validar el `.bat` en Windows y determinar versión y migraciones reales del cliente.
@@ -2199,3 +2247,37 @@ La API restringe el historial de cierres y filtra los movimientos de perfiles li
 Validación local: 32 escenarios SQL, 151 rechazos HTTP por permisos y recorridos de roles en Chrome con base temporal. Se comprobó visualmente la vista de administrador, jefe y cajera antes y después de cerrar. Con el envío del cierre bloqueado, se cerró y reabrió completamente Chrome usando el mismo perfil; la operación pendiente se recuperó y SQL confirmó un solo cierre. La prueba se conserva en `scripts/test-browser-roles.mjs`; las capturas en `/tmp` son temporales. La base temporal se eliminó. Esta evidencia no equivale a una prueba específica de todas las combinaciones de operaciones pendientes de turnos anteriores.
 
 No se actualizó la instalación del cliente. Antes de utilizar esta versión allí, validar en sus terminales reales las sesiones por rol, HTTPS, sincronización y cierre supervisado. Los cambios fiscales descritos más abajo siguen en modo de prueba y no están habilitados para emisión en producción.
+
+### 2026-11-20 · Sobres de ahorro
+
+Se incorporó la sección administrativa por empresa con apertura de efectivo separado, transferencias de caja y entre sobres, edición de nombre, desactivación, reactivación, baja lógica e historial por fecha de Lima. El movimiento de caja se integra al arqueo y se distingue de los ingresos y gastos operativos. La transferencia verifica el turno, el saldo confirmado y la referencia de reintento dentro de la transacción auditada. Las operaciones offline firmadas conservan su proceso de sincronización.
+
+Migración 0020 ensayada en una copia restaurada de desarrollo. Las comprobaciones de integridad pasaron y las 38 tablas preexistentes conservaron su contenido. La instalación del cliente queda pendiente de actualización y aceptación con efectivo de prueba.
+
+Validación local aprobada: 90 pruebas de servidor y 83 de frontend, TypeScript y compilaciones. En SQL temporal se comprobaron las tres direcciones, céntimos, baja con historial, reintentos, rollback de auditoría, dos retiros concurrentes, gasto frente a transferencia y cambio de turno. En Chrome se probó la apertura y devolución a caja con usuario administrador, navegación por teclado y modos claro y oscuro en 1366 × 768 y 1920 × 1080. La suite de roles comprobó 171 combinaciones denegadas por HTTP.
+
+
+### Actualización de sobres y presentación — 2026-11-20
+
+- Se aplicó la migración `0020_cash_envelopes` en la base local de desarrollo `TaytaSabroso`, después del ensayo sobre copia restaurada. Las consultas de resumen e historial de El Tayta respondieron correctamente. La instalación del cliente sigue pendiente de actualización.
+- Se reorganizaron los formularios de creación, transferencia y cambio de nombre con separación entre etiquetas, campos y acciones. El selector de operaciones, los saldos generales, filtros, historial y paginación adoptaron la jerarquía visual del POS para ambos temas y pantallas estrechas.
+- Cada sobre muestra «Saldo actual» con el importe destacado en dorado y cifras uniformes. En espacios reducidos el importe pasa debajo del nombre; los sobres inactivos y con saldo cero mantienen su información visible.
+- La validación local incluyó TypeScript y compilación, y un recorrido en Chrome sobre SQL temporal con creación, transferencia, historial, pérdida de respuesta y recuperación. Se revisaron los temas claro y oscuro en laptop, escritorio, pantalla estrecha y ampliación al 200 %, con nombres largos, un sobre inactivo, saldo cero y un monto de ocho cifras. La base temporal se eliminó.
+- Los cambios de sobres, las mejoras visuales y los cambios anteriores de Cajero, categoría «Todos» y cuentas por comensal permanecen en el árbol de trabajo pendientes de commit. El cliente aún debe validar los flujos en sus terminales con efectivo de prueba. La facturación electrónica continúa pendiente.
+## 2026-11-21 — Adelantos a trabajadores y consulta DNI
+
+Se incorporó la categoría de egreso «Adelanto a trabajador» al libro de caja: DNI de ocho dígitos, nombre, origen del nombre, monto, referencia y origen efectivo o cuenta. La consulta DNI usa MiAPI Cloud desde el servidor, con token privado `MIAPI_TOKEN`; si no está configurada o falla, se informa y permite ingreso manual. Cambiar el nombre lo marca como manual. La integración deja el servicio de consulta separado para reutilización futura; no modifica ni habilita facturación electrónica.
+
+La migración 0021 agrega datos opcionales e índice al movimiento sin cambiar filas antiguas. El historial administrativo filtra DNI, empresa y fechas de Lima, suma movimientos confirmados y advierte que no incluye pendientes offline. La selección de cuentas para perfiles con permiso de caja devuelve solo identificador, banco y alias de su empresa, sin saldo ni número; requiere conexión para cargar las opciones. Se conserva el flujo firmado de operaciones manuales y las reglas existentes de efectivo, banco y auditoría.
+
+Validación local: TypeScript, compilaciones, 83 pruebas frontend y 93 servidor. Suite SQL de pedidos/sobres y adelantos sobre base temporal: efectivo y banco, céntimos, reintento, replay firmado de adelanto, auditoría, validación y rollback; prueba HTTP de permisos, alcance de empresa y fechas. Las 21 migraciones se aplicaron desde cero a otra base temporal y pasó la suite SQL/HTTP de Transformaciones; las bases se eliminaron. Los errores de auditoría en los logs fueron inducidos para probar rollback.
+
+Pendiente: validar visualmente el formulario e historial, probar en navegador el recorrido completo offline y consultar el proveedor real con token renovado y DNI autorizado. No se configuró ningún token ni se aplicó la migración a la base de desarrollo o del cliente, y no se instaló esta versión. Antes de usarla deben ensayarse las migraciones sobre copia restaurada de la base de destino y seguir la actualización supervisada existente. El token visible en la captura debe renovarse.
+
+### Corrección de arranque — base local
+
+El servidor local apuntaba a `TaytaSabroso` en localhost y la migración 0021 estaba pendiente, causando errores de columnas en el libro de caja. Se generó respaldo COPY_ONLY con CHECKSUM `/var/opt/mssql/data/tayta_backup_e0be28a7975e481b8e00b59b1d37f8ff.bak`, se restauró en una base temporal y se ensayó allí 0021: CHECKDB y comparación confirmaron que se conservó el contenido de 40 tablas. La copia temporal se eliminó. Se aplicó 0021 a la base local de desarrollo; Prisma confirmó 21 migraciones al día y la consulta del libro de caja respondió con 64 movimientos. No se modificó la instalación ni la base del cliente.
+
+### Consulta DNI en desarrollo local
+
+El mensaje de falta de configuración se debía a la ausencia de `MIAPI_TOKEN` en `server/.env`. Se configuró la credencial proporcionada en ese archivo ignorado por Git y con permisos restringidos; una consulta real autorizada del usuario respondió con nombre, sin registrar sus datos en el log. El servidor no estaba escuchando en el puerto configurado al finalizar; debe iniciarse nuevamente para cargar la variable. Se eliminó la repetición del mensaje de entrada manual y pasó TypeScript. El token compartido en capturas debe renovarse y sustituirse en la configuración privada. No se configuró la instalación del cliente.
