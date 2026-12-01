@@ -1,3 +1,7 @@
+## 2026-12-01 — Facturación electrónica F3/F4: firma real y envío a SUNAT, probado en beta desde el sistema
+
+Se recibieron los Certificados Digitales Tributarios de El Tayta y Sabroso Norte (válidos hasta abril 2028; clave coincidente). Implementado: importación segura del `.p12`, firma con el CDT, envío `sendBill`, consulta `getStatusCdr`, reintentos, orden original → nota → reemplazo, destino beta/producción, descargas e impresión del comprobante y estado del certificado en Configuración. Sin migración. Desde la interfaz, sobre una copia aislada de la base, SUNAT beta aceptó (código 0) boleta, nota de crédito y facturas de El Tayta y una boleta de Sabroso Norte con los certificados reales. Pasaron 106 pruebas del servidor, 85 frontend, la suite fiscal SQL con Chrome (nueva prueba con SUNAT simulado) y la regresión de pedidos/roles. Producción sigue apagada: falta usuario SOL secundario y las respuestas del cliente/contador. Detalle en [facturacion-pruebas.md](facturacion-pruebas.md).
+
 ## 2026-11-22 — Corrección de comprobante solo para Jefe y Administrador
 
 «Corregir comprobante» y «Emitir nuevo comprobante» (ruta `POST /api/fiscal-production/documents/:id/correction`) pasan del permiso `payments.correct` al nuevo `fiscal.correct`, que tienen Jefe de restaurante y Administrador. El Cajero ya no ve el botón y la API le responde 403; conserva «Corregir medio de pago» del Libro de Caja. «Anular con nota de crédito» sigue solo para Administrador. Sin migración. Responde la consulta #15 de `facturacion-pruebas.md`.

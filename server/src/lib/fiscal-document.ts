@@ -1,9 +1,10 @@
 /** Estado interno de preparación y seguimiento. No implica emisión fiscal. */
-export type FiscalDocumentState = 'draft' | 'prepared' | 'sending' | 'outcome_unknown' | 'accepted' | 'rejected' | 'review_required';
+export type FiscalDocumentState = 'draft' | 'prepared' | 'signed' | 'sending' | 'outcome_unknown' | 'accepted' | 'rejected' | 'review_required';
 export type FiscalDocumentEvent = 'prepare' | 'send' | 'transport_uncertain' | 'accept' | 'reject' | 'require_review';
 const transitions: Record<FiscalDocumentState, Partial<Record<FiscalDocumentEvent, FiscalDocumentState>>> = {
   draft: { prepare: 'prepared', require_review: 'review_required' },
   prepared: { send: 'sending', require_review: 'review_required' },
+  signed: { send: 'sending', require_review: 'review_required' },
   sending: { transport_uncertain: 'outcome_unknown', accept: 'accepted', reject: 'rejected', require_review: 'review_required' },
   outcome_unknown: { accept: 'accepted', reject: 'rejected', require_review: 'review_required' },
   accepted: {}, rejected: { require_review: 'review_required' }, review_required: {},

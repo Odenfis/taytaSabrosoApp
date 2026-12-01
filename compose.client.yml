@@ -9,6 +9,13 @@ services:
       FISCAL_BETA_SEND_ENABLED: "false"
       # Emisión real ante SUNAT: se libera cuando estén credenciales, envío y emisión automática.
       FISCAL_PROD_ENABLED: "false"
+    # Certificados digitales (<RUC>.cert.pem / <RUC>.key.pem), fuera del repositorio y solo lectura.
+    # Descomentar en la puesta en producción supervisada:
+    # volumes:
+    #   - type: bind
+    #     source: ${FISCAL_KEYS_HOST_DIR:?Defina FISCAL_KEYS_HOST_DIR}
+    #     target: /run/fiscal
+    #     read_only: true
     restart: unless-stopped
     networks: [internal]
 

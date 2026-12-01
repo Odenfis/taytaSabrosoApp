@@ -100,6 +100,31 @@ Verificación de F1: `npm run test:fiscal:sql --prefix server` aprobada el 22 de
 - **Permisos ajustados el 2026-11-22:** nuevo permiso `fiscal.correct` (Jefe de restaurante y Administrador) para `POST /api/fiscal-production/documents/:id/correction` y el botón del panel «Comprobante electrónico». El Cajero ya no ve «Corregir comprobante» ni «Emitir nuevo comprobante» y la API le responde 403; mantiene estado, «Actualizar estado» e impresión. Sin migración. Verificado: 101 pruebas del servidor (con aserciones del permiso nuevo), pruebas frontend, TypeScript y compilaciones; regresión de pedidos/roles en SQL temporal y Chrome con 195 rechazos por permisos (uno más: Cajero en la corrección); suite fiscal SQL completa, incluida `fiscal-credit.sql.ts`. Bases temporales eliminadas.
 - **Para el contador:** confirmar motivos admitidos (01, 02, 06) y el uso de nota de crédito en lugar de comunicación de baja (RA) y resumen diario (RC). RA/RC no están implementados; se agregarán si el contador los requiere.
 
+**Certificados recibidos (2026-12-01):** CDT «USO TRIBUTARIO» emitidos por ECEP-RENIEC CA Class 1 II, RSA 2048, clave coincidente. El Tayta (20613333755) vigente hasta 28-abr-2028; Sabroso Norte (20606766972) hasta 29-abr-2028. Son `.p12` con cifrado antiguo (RC2-40): OpenSSL 3 los abre solo con `-legacy`. Convertidos con `server/scripts/fiscal-import-cert.ts` a `~/.tayta-secrets/fiscal/keys/` (clave PKCS#8 cifrada AES-256 con contraseña propia del servidor, permisos 600; `.p12` copiados a `~/.tayta-secrets/fiscal/p12/`). Nada de esto está en el repositorio.
+
+**F3 y F4 aplicadas (2026-12-01, rama `feature/facturacion-f3-f4`, sin migración):**
+- `fiscal-credentials.ts`: carga `<RUC>.cert.pem`/`<RUC>.key.pem` de `FISCAL_PROD_KEYS_DIR` (contraseña `FISCAL_PROD_KEY_PASSPHRASE`); exige que el RUC figure en el certificado, vigencia y coincidencia de la clave. Usuario SOL por `FISCAL_SOL_<RUC>_USER/PASSWORD` (solo producción; beta usa MODDATOS).
+- `fiscal-transport.ts`: `sendBill` y `getStatusCdr` con endpoints fijos beta/producción. Clasifica: CDR 0 o 4000+ aceptado; 2000–3999 rechazado; 1033 incierto (consultar); 0100/0109/013x/020x reintento; resto de 0100–1999 revisión (no recibido).
+- `fiscal-sunat.service.ts`: `prepared → signed → sending → accepted/rejected/outcome_unknown/review_required`. Reserva antes de la red; concurrencia sin doble envío; reinicio a mitad de envío → incierto; incierto en producción → `getStatusCdr` automático (si SUNAT no lo tiene, vuelve a la cola); reintentos con espera 1/5/15/30/60 min. Orden obligatorio original → nota → reemplazo. El ciclo de 30 s encadena preparar → firmar → enviar.
+- `FISCAL_PROD_TARGET=beta|production` obligatorio para enviar (sin valor solo firma). Beta se niega con `NODE_ENV=production`; producción se niega en una base que tuvo envíos beta.
+- Rutas: `GET /delivery` (Administrador), `POST /documents/:id/deliver` (caja), `POST /documents/:id/retry` (`fiscal.correct`), `GET /documents/:id/file?format=ticket|a4|xml|cdr`.
+- Interfaz: panel «Comprobante electrónico» con ticket 80 mm/A4, compartir, XML, CDR, «Enviar ahora a SUNAT», «Reintentar envío» y distintivo BETA; «Emitir ahora» firma y envía en el acto. Configuración → Facturación electrónica muestra destino, certificado (vence, alerta < 60 días), usuario SOL y conteo por estado.
+- Verificado: 106 pruebas del servidor (nuevas `fiscal-sunat.test.ts`), 85 frontend, TypeScript y compilaciones; suite fiscal SQL con navegador (nueva `fiscal-sunat.sql.ts` con SUNAT simulado: orden, reintentos, incierto→consulta, concurrencia, aislamiento beta/producción, sin certificado) y regresión de pedidos/roles en Chrome.
+
+**Prueba desde el sistema contra SUNAT beta con los certificados reales (2026-12-01):** copia aislada de la base de desarrollo (`tayta_fiscal_test_48d9e72bf3214750bd464b5dda2e33c7`, con los RUC reales solo en esa copia), servidor con `FISCAL_PROD_TARGET=beta`. Recorrido por la interfaz: configurar y activar ambas empresas, cobrar mesas y «Emitir ahora».
+
+| Empresa | Comprobante | Caso | Resultado SUNAT beta |
+|---|---|---|---|
+| El Tayta | BF02-1 | Boleta a clientes varios | Código 0, CDR recibida |
+| El Tayta | BC02-1 | Nota de crédito de BF02-1 (cliente pide factura) | Código 0 |
+| El Tayta | FF02-1 | Factura de reemplazo | Código 0 |
+| El Tayta | FF02-2 | Factura pedida antes del cobro | Código 0 |
+| Sabroso Norte | BF02-1 | Boleta a clientes varios | Código 0 |
+
+Orden real de envío: BF02-1 → BC02-1 → FF02-1 → FF02-2. Firma RSA-SHA256 con el CDT real; ticket de 80 mm y A4 con QR y hash generados (marcados PRUEBA por ser beta). Cobros únicos; caja sin cambios. No se envió nada a producción.
+
+**Pendiente para producción (F8):** usuario SOL secundario de cada RUC (#2), confirmar sin OSE (#3), aprobar series (#4), fecha de corte (#5), tasa 2027 (#11, el perfil vence el 31-dic-2026) y revisión del contador. Luego: montar certificados en el servidor del cliente (ver `deploy/client/README.md`), `FISCAL_PROD_TARGET=production` y una primera emisión supervisada de El Tayta verificada en el consultor SUNAT. No se valida la firma de la CDR de producción (solo documento/RUC/código).
+
 ### Seguimiento de lo que debe entregar el cliente
 
 Lista única para seguimiento. Consultas enviadas al cliente el 2026-11-22; en espera de respuesta. Marcar ✅ al recibir y anotar la fecha. Las credenciales se entregan en persona o por canal seguro: nunca por correo, chat ni repositorio.

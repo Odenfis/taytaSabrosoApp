@@ -54,7 +54,19 @@ Caddy crea una CA local persistida en el volumen `caddy_data`. Exporte su certif
 - Si cambia el PIN, use Configuración → Seguridad. Guarde el PIN y los secretos en un gestor seguro. No conserve `initial-config.json` con el PIN en el paquete de entrega después de inicializar; guárdelo cifrado o retire ese campo tras registrar la instalación.
 - Antes de operar ventas reales, compruebe en una base de prueba el flujo completo de catálogo, compra, despacho, cobro, caja, dos terminales, corte de Internet con LAN disponible, impresión física y restauración. Registre el resultado y cualquier incidente. El arranque de los contenedores no acredita esas pruebas de campo.
 
-Esta versión no incluye Azure ni la pantalla dedicada de Cocina/Barra. El texto de voucher debe validarse con el cliente antes de imprimir comprobantes reales; el POS no implementa emisión electrónica fiscal.
+Esta versión no incluye Azure ni la pantalla dedicada de Cocina/Barra. El texto de voucher debe validarse con el cliente antes de imprimir comprobantes reales.
+
+### Facturación electrónica (preparada, apagada)
+
+El POS firma con el Certificado Digital Tributario de cada RUC y envía a SUNAT, pero `compose.client.yml` mantiene `FISCAL_PROD_ENABLED=false` hasta la puesta en producción supervisada. Para activarla:
+
+1. En un equipo de confianza, convertir cada `.p12` (el PIN se pasa por variable, nunca como argumento):
+   `FISCAL_P12_PIN=… FISCAL_PROD_KEY_PASSPHRASE=… npx tsx scripts/fiscal-import-cert.ts <RUC>.p12 <carpeta> <RUC>` (desde `server/`). Comprueba RUC, vigencia y que la clave corresponda.
+2. Copiar `<RUC>.cert.pem` y `<RUC>.key.pem` a una carpeta del servidor accesible solo por el administrador, definir `FISCAL_KEYS_HOST_DIR` en `.env` y descomentar el volumen en `compose.client.yml`.
+3. En `app.env`: `FISCAL_PROD_TARGET=production`, `FISCAL_PROD_KEY_PASSPHRASE` y `FISCAL_SOL_<RUC>_USER/PASSWORD` (usuario SOL secundario).
+4. Cambiar `FISCAL_PROD_ENABLED` a `true` en compose, reiniciar y revisar Configuración → Facturación electrónica: destino PRODUCCIÓN, certificado vigente y usuario SOL configurado.
+
+Los `.p12`, PIN, contraseñas y PEM nunca se guardan en el repositorio ni se envían por correo o chat. El envío a beta se rechaza con `NODE_ENV=production`.
 
 ## Actualización de roles
 

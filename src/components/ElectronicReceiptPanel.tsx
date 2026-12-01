@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiClient } from '../lib/api';
 import { usePermission } from '../lib/usePermission';
 import { uuid } from '../lib/productCatalog';
+import { downloadFiscalFile, fiscalPrintWindow, shareFiscalFile, type FiscalFile } from '../lib/fiscalFile';
 
 /**
  * Comprobante electrónico real (SUNAT). Solo aparece si la empresa tiene la emisión activa.
@@ -10,7 +11,7 @@ import { uuid } from '../lib/productCatalog';
  */
 type DocumentType = '01' | '03';
 type Recipient = { documentType: DocumentType; name: string; id: string; address: string; origin: 'intent' | 'bill' | 'default' };
-type ProductionDocument = { id: string; number: string; documentType: DocumentType | '07'; state: string; responseMessage?: string | null };
+type ProductionDocument = { id: string; number: string; documentType: DocumentType | '07'; state: string; responseCode?: string | null; responseMessage?: string | null };
 type SourceStatus = {
   enabled: boolean;
   paid: boolean;
@@ -26,6 +27,7 @@ const ANONYMOUS_LIMIT = 700;
 const TYPE_LABEL: Record<DocumentType | '07', string> = { '01': 'Factura', '03': 'Boleta', '07': 'Nota de crédito' };
 const STATE_LABEL: Record<string, string> = {
   prepared: 'Preparado: pendiente de firma y envío a SUNAT',
+  signed: 'Firmado: en cola de envío a SUNAT',
   sending: 'Enviando a SUNAT',
   outcome_unknown: 'Envío sin respuesta: se consultará a SUNAT',
   accepted: 'Aceptado por SUNAT',
@@ -47,12 +49,14 @@ function ElectronicReceiptForm({ companyId, orderId, billId, paid, total }: Reac
   const [reason, setReason] = useState({ code: '01' as '01' | '02', text: '' });
   const correctionKey = useRef<{ body: string; key: string } | null>(null);
   const live = useRef(true);
+  const [target, setTarget] = useState<'beta' | 'production' | null>(null);
   const query = `?companyId=${encodeURIComponent(companyId)}`;
   const sourceUrl = `/fiscal-production/source${query}&orderId=${encodeURIComponent(orderId)}${billId ? `&billId=${encodeURIComponent(billId)}` : ''}`;
 
   const load = useCallback(async () => {
-    const companyStatus = await apiClient.get<{ companyEnabled: boolean }>(`/fiscal-production/status${query}`);
+    const companyStatus = await apiClient.get<{ companyEnabled: boolean; target?: 'beta' | 'production' | null }>(`/fiscal-production/status${query}`);
     if (!companyStatus.companyEnabled || !live.current) return;
+    setTarget(companyStatus.target ?? null);
     const source = await apiClient.get<SourceStatus>(sourceUrl);
     if (!live.current) return;
     setStatus(source);
@@ -100,9 +104,33 @@ function ElectronicReceiptForm({ companyId, orderId, billId, paid, total }: Reac
   });
   const emitNow = () => run(async () => {
     await apiClient.patch('/fiscal-production/intent' + query, payload());
-    await apiClient.post('/fiscal-production/documents' + query, { orderId, ...(billId ? { billId } : {}) });
+    const created = await apiClient.post<ProductionDocument>('/fiscal-production/documents' + query, { orderId, ...(billId ? { billId } : {}) });
+    // Firma y envío inmediatos; si falla (sin internet, SUNAT caído) el ciclo automático lo reintenta.
+    await apiClient.post(`/fiscal-production/documents/${created.id}/deliver${query}`, {}).catch(() => {});
     await load();
   });
+  const deliver = (id: string, retry = false) => run(async () => {
+    const result = await apiClient.post<ProductionDocument>(`/fiscal-production/documents/${id}/${retry ? 'retry' : 'deliver'}${query}`, {});
+    await load();
+    if (live.current) setMessage(`${result.number}: ${STATE_LABEL[result.state] ?? result.state}.`);
+  });
+  const beta = target !== 'production';
+  const fileTitle = beta ? 'Comprobante BETA (sin validez)' : 'Comprobante electrónico';
+  const fileUrl = (id: string, format: string) => `/fiscal-production/documents/${id}/file${query}&format=${format}`;
+  const openPdf = (id: string, format: 'ticket' | 'a4') => {
+    let view: ReturnType<typeof fiscalPrintWindow>;
+    try { view = fiscalPrintWindow(fileTitle); } catch (e) { setMessage((e as Error).message); return; }
+    void run(async () => {
+      try {
+        const file = await apiClient.get<FiscalFile>(fileUrl(id, format));
+        if (!live.current) { view.close(); return; }
+        view.load(file);
+        setMessage(format === 'ticket' ? 'Ticket abierto. Imprime en la térmica con papel 80 mm y escala 100 %.' : 'PDF abierto. Usa Imprimir en el visor.');
+      } catch (e) { view.close(); throw e; }
+    });
+  };
+  const download = (id: string, format: 'xml' | 'cdr') => run(async () => { downloadFiscalFile(await apiClient.get<FiscalFile>(fileUrl(id, format))); });
+  const share = (id: string) => run(async () => { const file = await apiClient.get<FiscalFile>(fileUrl(id, 'a4')); if (live.current) setMessage(await shareFiscalFile(file, fileTitle)); });
   const correct = () => run(async () => {
     const { recipientId, recipientName, recipientAddress } = payload();
     const body = {
@@ -156,15 +184,33 @@ function ElectronicReceiptForm({ companyId, orderId, billId, paid, total }: Reac
   );
   return (
     <section className="print:hidden rounded-xl border border-edge-outline p-3 space-y-3 text-ink-body" aria-label="Comprobante electrónico">
-      <h3 className="font-bold">Comprobante electrónico</h3>
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="font-bold">Comprobante electrónico</h3>
+        {target === 'beta' && <span className="rounded-md bg-surface-warning px-2 py-0.5 text-xs font-bold text-ink-warning">BETA · sin validez tributaria</span>}
+      </div>
       {doc ? (
         <>
           <p role="status" className="font-semibold">{TYPE_LABEL[doc.documentType]} {doc.number}</p>
           <p className="text-sm">{STATE_LABEL[doc.state] ?? doc.state}</p>
           {doc.responseMessage && <p className="text-sm">{doc.responseMessage}</p>}
           {credit && <p role="alert" className="text-sm font-semibold">Anulado con la nota de crédito {credit.number} ({STATE_LABEL[credit.state] ?? credit.state}).</p>}
+          {doc.state !== 'prepared' && (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy} className="min-h-11 rounded-lg bg-surface-brand-solid text-ink-on-brand px-3" onClick={() => openPdf(doc.id, 'ticket')}>Ver ticket 80 mm / Imprimir</button>
+              <button type="button" disabled={busy} className="min-h-11 rounded-lg border px-3" onClick={() => openPdf(doc.id, 'a4')}>PDF A4</button>
+              <button type="button" disabled={busy} className="min-h-11 rounded-lg border px-3" onClick={() => void share(doc.id)}>Compartir PDF</button>
+              <button type="button" disabled={busy} className="min-h-11 rounded-lg border px-3" onClick={() => void download(doc.id, 'xml')}>XML</button>
+              {['accepted', 'rejected'].includes(doc.state) && <button type="button" disabled={busy} className="min-h-11 rounded-lg border px-3" onClick={() => void download(doc.id, 'cdr')}>CDR</button>}
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={busy} className="min-h-11 rounded-lg border px-3" onClick={() => void run(load)}>Actualizar estado</button>
+            {['prepared', 'signed'].includes(doc.state) && can('payments.collect') && (
+              <button type="button" disabled={busy} className="min-h-11 rounded-lg border px-3" onClick={() => void deliver(doc.id)}>Enviar ahora a SUNAT</button>
+            )}
+            {(doc.state === 'review_required' || (doc.state === 'outcome_unknown' && beta)) && can('fiscal.correct') && (
+              <button type="button" disabled={busy} className="min-h-11 rounded-lg border px-3" onClick={() => void deliver(doc.id, true)}>Reintentar envío</button>
+            )}
             {can('fiscal.correct') && !correcting && (
               <button type="button" disabled={busy} className="min-h-11 rounded-lg border px-3" onClick={() => {
                 setCorrecting(true); setMessage('');

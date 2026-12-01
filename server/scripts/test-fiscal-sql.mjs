@@ -17,6 +17,7 @@ try {
   await run(['--import', 'tsx', 'tests/fiscal-production.sql.ts']);
   await run(['--import', 'tsx', 'tests/fiscal-emission.sql.ts']);
   await run(['--import', 'tsx', 'tests/fiscal-credit.sql.ts']);
+  await run(['--import', 'tsx', 'tests/fiscal-sunat.sql.ts']);
   if (process.argv.includes('--browser')) await run(['--import', 'tsx', 'tests/fiscal-emission-browser.sql.ts']);
 } finally {
   if (created) { await admin.$executeRawUnsafe('ALTER DATABASE [' + database + '] SET SINGLE_USER WITH ROLLBACK IMMEDIATE'); await admin.$executeRawUnsafe('DROP DATABASE [' + database + ']'); console.log('Base temporal eliminada.'); }

@@ -24,7 +24,7 @@ export const CREDIT_REASONS = {
 } as const;
 type ReasonCode = keyof typeof CREDIT_REASONS;
 /** Estados en que el original existe o puede existir ante SUNAT y requiere nota para dejarlo sin efecto. */
-const CREDITABLE_STATES = ['prepared', 'sending', 'outcome_unknown', 'accepted'];
+const CREDITABLE_STATES = ['prepared', 'signed', 'sending', 'outcome_unknown', 'accepted'];
 
 const reason = z.string().trim().min(5).max(250);
 export const creditNoteSchema = z.object({

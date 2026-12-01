@@ -13,10 +13,14 @@ type Profile = {
 type ProfileView = { profile: Profile | null; version: number; enabled: boolean; documentsIssued: number };
 type Pending = { orderId: string; billId: string | null; paidAt: string; code: string; message: string };
 type Doc = { id: string; number: string; documentType: string; state: string; issueDate: string; totalCents: number; referenceId?: string | null; responseMessage?: string | null };
+type Delivery = {
+  target: 'beta' | 'production' | null; ruc: string; solConfigured: boolean; states: Record<string, number>;
+  certificate: { configured: boolean; subject?: string; validTo?: string; daysLeft?: number; error?: string };
+};
 const CREDIT_REASONS = [['01', 'Anulación de la operación'], ['02', 'Error en el RUC (solo facturas)'], ['06', 'Devolución total']] as const;
-const CREDITABLE = ['prepared', 'sending', 'outcome_unknown', 'accepted'];
+const CREDITABLE = ['prepared', 'signed', 'sending', 'outcome_unknown', 'accepted'];
 
-const STATE_LABEL: Record<string, string> = { prepared: 'Pendiente de firma y envío', sending: 'Enviando', outcome_unknown: 'Sin respuesta: consultar', accepted: 'Aceptado', rejected: 'Rechazado', review_required: 'Requiere revisión' };
+const STATE_LABEL: Record<string, string> = { prepared: 'Pendiente de firma', signed: 'Firmado, en cola de envío', sending: 'Enviando', outcome_unknown: 'Sin respuesta: consultar', accepted: 'Aceptado', rejected: 'Rechazado', review_required: 'Requiere revisión' };
 const defaults = (ruc: string, tradeName: string, address: string): Profile => ({
   mode: 'production', ruc, name: '', tradeName, phone: '', address, ubigeo: '200501', establishment: '0000',
   invoiceSeries: 'FF02', receiptSeries: 'BF02', invoiceCreditSeries: 'FC02', receiptCreditSeries: 'BC02',
@@ -32,6 +36,7 @@ export function ElectronicInvoicingSettings() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [pending, setPending] = useState<Pending[]>([]);
   const [docs, setDocs] = useState<Doc[]>([]);
+  const [delivery, setDelivery] = useState<Delivery | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [annul, setAnnul] = useState<{ id: string; code: '01' | '02' | '06'; reason: string; key: string } | null>(null);
@@ -42,13 +47,14 @@ export function ElectronicInvoicingSettings() {
   const load = useCallback(async () => {
     if (!companyId) return;
     const request = ++latest.current;
-    const [v, p, d] = await Promise.all([
+    const [v, p, d, s] = await Promise.all([
       apiClient.get<ProfileView>('/fiscal-production/profile' + query),
       apiClient.get<Pending[]>('/fiscal-production/pending' + query),
       apiClient.get<Doc[]>('/fiscal-production/documents' + query),
+      apiClient.get<Delivery>('/fiscal-production/delivery' + query).catch(() => null),
     ]);
     if (request !== latest.current) return;
-    setView(v); setPending(p); setDocs(d);
+    setView(v); setPending(p); setDocs(d); setDelivery(s);
     setProfile(v.profile ?? defaults(company?.ruc ?? '', company?.tradeName ?? '', company?.address ?? ''));
   }, [companyId, query, company?.ruc, company?.tradeName, company?.address]);
 
@@ -130,6 +136,27 @@ export function ElectronicInvoicingSettings() {
       </form>
       {message && <p role="status" className="text-sm">{message}</p>}
 
+      {delivery && (
+        <div className="rounded-xl border border-edge-outline p-3 space-y-1 text-sm" aria-label="Firma y envío a SUNAT">
+          <h3 className="font-bold">Firma y envío a SUNAT</h3>
+          <p>
+            Destino:{' '}
+            {delivery.target === 'production' ? <strong>PRODUCCIÓN (comprobantes con validez)</strong>
+              : delivery.target === 'beta' ? <strong className="text-ink-warning">BETA de SUNAT (pruebas, sin validez tributaria)</strong>
+              : <strong className="text-ink-danger">sin definir (FISCAL_PROD_TARGET): los comprobantes se firman pero no se envían</strong>}
+          </p>
+          <p>
+            Certificado digital ({delivery.ruc}):{' '}
+            {delivery.certificate.configured
+              ? <>vigente hasta {new Date(delivery.certificate.validTo!).toLocaleDateString('es-PE')}{' '}
+                  <span className={(delivery.certificate.daysLeft ?? 0) < 60 ? 'font-bold text-ink-danger' : ''}>({delivery.certificate.daysLeft} días)</span></>
+              : <strong className="text-ink-danger">{delivery.certificate.error ?? 'no configurado'}</strong>}
+          </p>
+          {delivery.target !== 'beta' && <p>Usuario SOL secundario: {delivery.solConfigured ? 'configurado' : <strong className="text-ink-danger">falta configurarlo</strong>}</p>}
+          <p className="text-xs">{Object.entries(delivery.states).map(([s, n]) => `${STATE_LABEL[s] ?? s}: ${n}`).join(' · ') || 'Sin comprobantes.'}</p>
+        </div>
+      )}
+
       <div>
         <h3 className="font-bold mb-2">Cobros sin comprobante ({pending.length})</h3>
         {pending.length === 0 ? <p className="text-sm">No hay pendientes.</p> : (
@@ -158,6 +185,12 @@ export function ElectronicInvoicingSettings() {
                     <span><strong>{d.number}</strong> · {d.issueDate} · S/ {(d.totalCents / 100).toFixed(2)} · {STATE_LABEL[d.state] ?? d.state}{d.responseMessage ? ` · ${d.responseMessage}` : ''}</span>
                     {d.documentType === '07' && d.referenceId && <span className="font-semibold">Nota de crédito de {byId.get(d.referenceId)?.number ?? 'otro comprobante'}</span>}
                     {credit && <span className="font-semibold">Anulado con {credit.number}</span>}
+                    {(d.state === 'review_required' || (d.state === 'outcome_unknown' && delivery?.target === 'beta') || ['prepared', 'signed'].includes(d.state)) && (
+                      <button type="button" disabled={busy} className="min-h-11 rounded-lg border px-3" onClick={() => void run(async () => {
+                        const r = await apiClient.post<Doc>(`/fiscal-production/documents/${d.id}/${['prepared', 'signed'].includes(d.state) ? 'deliver' : 'retry'}${query}`, {});
+                        await load(); setMessage(`${r.number}: ${STATE_LABEL[r.state] ?? r.state}.`);
+                      })}>{['prepared', 'signed'].includes(d.state) ? 'Enviar ahora' : 'Reintentar envío'}</button>
+                    )}
                     {canAnnul && annul?.id !== d.id && (
                       <button type="button" disabled={busy} className="min-h-11 rounded-lg border px-3" onClick={() => { setMessage(''); setAnnul({ id: d.id, code: '01', reason: '', key: uuid() }); }}>Anular con nota de crédito</button>
                     )}

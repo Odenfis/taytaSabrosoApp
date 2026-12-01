@@ -17,7 +17,7 @@ import { ANONYMOUS_RECEIPT_LIMIT_CENTS, ANONYMOUS_RECIPIENT_ID } from './fiscal.
  * Emisión real posterior al cobro. Nunca participa en la transacción del pago:
  * lee ventas y cuentas ya cobradas y prepara su comprobante en una transacción propia.
  * Solo considera cobros posteriores a la activación del POS (antes emitía el sistema anterior).
- * La firma y el envío a SUNAT son etapas siguientes sobre los documentos `prepared`.
+ * La firma y el envío a SUNAT (fiscal-sunat.service.ts) siguen sobre los documentos `prepared`.
  */
 export const FISCAL_SYSTEM_ACTOR: OperationActor = { userId: 'sistema-fiscal', deviceId: 'servidor' };
 export const ANONYMOUS_RECIPIENT_NAME = 'CLIENTES VARIOS';
@@ -280,7 +280,13 @@ export function startFiscalEmissionWorker(intervalMs = 30_000) {
   const timer = setInterval(() => {
     if (running) return;
     running = true;
-    runEmissionSweep().catch(() => console.error('Emisión automática: ciclo fallido; se reintentará.')).finally(() => { running = false; });
+    // Preparar → firmar → enviar (F3/F4). Import dinámico: el servicio de envío depende de este módulo.
+    runEmissionSweep()
+      .catch(() => console.error('Emisión automática: ciclo fallido; se reintentará.'))
+      .then(() => import('./fiscal-sunat.service.js'))
+      .then(m => m?.runDeliverySweep())
+      .catch(() => console.error('Envío a SUNAT: ciclo fallido; se reintentará.'))
+      .finally(() => { running = false; });
   }, intervalMs);
   timer.unref();
   console.log('🧾 Emisión automática de comprobantes activa.');
