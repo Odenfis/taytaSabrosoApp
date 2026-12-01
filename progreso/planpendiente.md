@@ -102,7 +102,8 @@ Detalle, decisiones y seguimiento del cliente: `progreso/facturacion-pruebas.md`
 - [x] Certificados digitales de ambos RUC recibidos e importados fuera del repositorio (2026-12-01).
 - [x] F3 firma con el certificado de cada RUC y F4 envío/consulta a SUNAT, reintentos y orden original → nota → reemplazo.
 - [x] Prueba desde la interfaz contra SUNAT beta con los certificados reales: código 0 en ambas empresas (2026-12-01).
-- [ ] Usuario SOL secundario por RUC, confirmar sin OSE, aprobar series FF02/BF02/FC02/BC02 y fecha de corte con USQAY.
+- [x] Sin OSE asignada y series FF02/BF02/FC02/BC02 aprobadas (cliente, 2026-12-01).
+- [ ] Usuario SOL secundario por RUC y fecha de corte con USQAY (por definir).
 - [ ] Tasa de IGV desde el 2027-01-01 (el perfil actual vence el 2026-12-31) y revisión del contador.
 - [ ] Cuenta por comensal e impresora térmica real con comprobante firmado.
 - [ ] F8: certificados en el servidor del cliente, `FISCAL_PROD_TARGET=production` y primera emisión supervisada de El Tayta; luego Sabroso Norte.

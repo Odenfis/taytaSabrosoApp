@@ -125,11 +125,11 @@ Los comprobantes que se emitan en demostraciones posteriores sobre la misma copi
 
 Orden real de envío: BF02-1 → BC02-1 → FF02-1 → FF02-2. Firma RSA-SHA256 con el CDT real; ticket de 80 mm y A4 con QR y hash generados (marcados PRUEBA por ser beta). Cobros únicos; caja sin cambios. No se envió nada a producción.
 
-**Pendiente para producción (F8):** usuario SOL secundario de cada RUC (#2), confirmar sin OSE (#3), aprobar series (#4), fecha de corte (#5), tasa 2027 (#11, el perfil vence el 31-dic-2026) y revisión del contador. Luego: montar certificados en el servidor del cliente (ver `deploy/client/README.md`), `FISCAL_PROD_TARGET=production` y una primera emisión supervisada de El Tayta verificada en el consultor SUNAT. No se valida la firma de la CDR de producción (solo documento/RUC/código).
+**Pendiente para producción (F8):** usuario SOL secundario de cada RUC (#2), fecha de corte (#5, por definir), tasa 2027 (#11, el perfil vence el 31-dic-2026) y revisión del contador. Luego: montar certificados en el servidor del cliente (ver `deploy/client/README.md`), `FISCAL_PROD_TARGET=production` y una primera emisión supervisada de El Tayta verificada en el consultor SUNAT. No se valida la firma de la CDR de producción (solo documento/RUC/código).
 
 ### Seguimiento de lo que debe entregar el cliente
 
-Lista única para seguimiento. Consultas enviadas al cliente el 2026-11-22; en espera de respuesta. Marcar ✅ al recibir y anotar la fecha. Las credenciales se entregan en persona o por canal seguro: nunca por correo, chat ni repositorio.
+Lista única para seguimiento. Consultas enviadas al cliente el 2026-11-22. El 2026-12-01 el cliente confirmó #3 y #4; las preguntas del contador (#11–#14, #16, #17) se enviaron a contabilidad y están en espera. Marcar ✅ al recibir y anotar la fecha. Las credenciales se entregan en persona o por canal seguro: nunca por correo, chat ni repositorio.
 
 **Dueño del negocio / quien administra SOL** (por empresa)
 
@@ -137,9 +137,9 @@ Lista única para seguimiento. Consultas enviadas al cliente el 2026-11-22; en e
 |---|-----|---------|------|------|
 | 1 | Certificado Digital Tributario `.pfx` y su contraseña (lo tiene USQAY o quien lo generó; si no aparece, generar uno nuevo en SOL) | F3 firma | ✅ 2026-12-01 (CDT RENIEC, vence 28-abr-2028, clave coincide) | ✅ 2026-12-01 (CDT RENIEC, vence 29-abr-2028, clave coincide) |
 | 2 | Usuario SOL secundario con permiso de envío de comprobantes (usuario y clave; no el principal) | F4 envío | ⏳ | ⏳ |
-| 3 | Confirmar en SOL que no hay OSE asignada | F4 envío | ⏳ | ⏳ |
-| 4 | Aprobar series nuevas FF02/BF02 y notas FC02/BC02 | Configuración | ⏳ | ⏳ |
-| 5 | Fecha de corte con USQAY (desde cuándo emite el POS) | F8 piloto | ⏳ | ⏳ (después del piloto) |
+| 3 | Confirmar en SOL que no hay OSE asignada | F4 envío | ✅ 2026-12-01: sin OSE | ✅ 2026-12-01: sin OSE |
+| 4 | Aprobar series nuevas FF02/BF02 y notas FC02/BC02 | Configuración | ✅ 2026-12-01: aprobadas | ✅ 2026-12-01: aprobadas |
+| 5 | Fecha de corte con USQAY (desde cuándo emite el POS) | F8 piloto | ⏳ por definir (confirmado pendiente 2026-12-01) | ⏳ (después del piloto) |
 | 6 | Datos del ticket: nombre comercial, dirección corta y teléfono (los tickets muestran 917877253 / 924404277, distintos a la ficha RUC) | Configuración | ⏳ | ⏳ |
 | 7 | Logo para el ticket (opcional) | — | ⏳ | ⏳ |
 | 8 | Internet estable en el servidor | F4 envío | ⏳ | |

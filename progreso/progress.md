@@ -1,3 +1,7 @@
+## 2026-12-01 — Respuestas del cliente sobre facturación electrónica
+
+El cliente confirmó que ninguno de los dos RUC tiene OSE asignada (envío directo a SUNAT) y aprobó las series FF02/BF02/FC02/BC02. La fecha de reemplazo de USQAY queda pendiente. Las preguntas al contador (tasa 2027, plazos, RA/RC, alcance) se enviaron a contabilidad. Para producción falta el usuario SOL secundario de cada RUC. Se detuvieron los servidores de la demostración; la copia `tayta_fiscal_test_48d9e72bf3214750bd464b5dda2e33c7` se conserva para más pruebas.
+
 ## 2026-12-01 — Facturación electrónica F3/F4: firma real y envío a SUNAT, probado en beta desde el sistema
 
 Se recibieron los Certificados Digitales Tributarios de El Tayta y Sabroso Norte (válidos hasta abril 2028; clave coincidente). Implementado: importación segura del `.p12`, firma con el CDT, envío `sendBill`, consulta `getStatusCdr`, reintentos, orden original → nota → reemplazo, destino beta/producción, descargas e impresión del comprobante y estado del certificado en Configuración. Sin migración. Desde la interfaz, sobre una copia aislada de la base, SUNAT beta aceptó (código 0) boleta, nota de crédito y facturas de El Tayta y una boleta de Sabroso Norte con los certificados reales. Pasaron 106 pruebas del servidor, 85 frontend, la suite fiscal SQL con Chrome (nueva prueba con SUNAT simulado) y la regresión de pedidos/roles. Producción sigue apagada: falta usuario SOL secundario y las respuestas del cliente/contador. Detalle en [facturacion-pruebas.md](facturacion-pruebas.md).
