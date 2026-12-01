@@ -121,6 +121,8 @@ Verificación de F1: `npm run test:fiscal:sql --prefix server` aprobada el 22 de
 | El Tayta | FF02-2 | Factura pedida antes del cobro | Código 0 |
 | Sabroso Norte | BF02-1 | Boleta a clientes varios | Código 0 |
 
+Los comprobantes que se emitan en demostraciones posteriores sobre la misma copia (siguientes: El Tayta BF02-2/FF02-3, Sabroso Norte BF02-2/FF02-1) deben agregarse a esta tabla.
+
 Orden real de envío: BF02-1 → BC02-1 → FF02-1 → FF02-2. Firma RSA-SHA256 con el CDT real; ticket de 80 mm y A4 con QR y hash generados (marcados PRUEBA por ser beta). Cobros únicos; caja sin cambios. No se envió nada a producción.
 
 **Pendiente para producción (F8):** usuario SOL secundario de cada RUC (#2), confirmar sin OSE (#3), aprobar series (#4), fecha de corte (#5), tasa 2027 (#11, el perfil vence el 31-dic-2026) y revisión del contador. Luego: montar certificados en el servidor del cliente (ver `deploy/client/README.md`), `FISCAL_PROD_TARGET=production` y una primera emisión supervisada de El Tayta verificada en el consultor SUNAT. No se valida la firma de la CDR de producción (solo documento/RUC/código).

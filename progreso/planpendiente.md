@@ -1,6 +1,6 @@
 # Plan pendiente — Ruta a producción
 
-> Actualizado: **2026-10-21**. Orden vigente acordado con el usuario.
+> Actualizado: **2026-12-01** (facturación electrónica). Orden vigente acordado con el usuario.
 > Evidencia e historial: `progreso/progress.md`.
 > El primer bloque implementado es **sesiones y arranque de producción**.
 > Su cierre técnico no significa que el sistema completo esté listo para el piloto.
@@ -16,7 +16,7 @@
   desde la nube. Administración central y distribución de cambios quedan para otra etapa.
 - Cada local es la autoridad de sus operaciones; Azure recibe datos confirmados y no
   vuelve a ejecutar cobros ni descuentos de stock.
-- POS interno: emisión electrónica fuera del alcance de esta versión.
+- Emisión electrónica directa a SUNAT (SEE-Del Contribuyente) desde el POS, decidida el 2026-11-22. Ver sección «Facturación electrónica».
 - Pruebas de negocio en una base separada; no resetear la base actual.
 
 ## 1. Sesiones y arranque — implementado y verificado
@@ -89,6 +89,24 @@ Detalle y comandos: `progreso/pedidos-vacios.md`.
 - [ ] Tablet/LAN y corte físico durante replay en el smoke general.
 
 Sin migración nueva ni reset operativo. Detalle: `progreso/insumos-edicion-baja.md`.
+
+## Facturación electrónica (SUNAT) — implementada, producción pendiente
+
+Detalle, decisiones y seguimiento del cliente: `progreso/facturacion-pruebas.md`. Rama `feature/facturacion-f3-f4`.
+
+- [x] F1 XML UBL 2.1 alineado con comprobantes reales (USQAY), monto en letras, QR/hash.
+- [x] F2 modelo productivo (migración 0022), perfil por empresa, series y correlativos.
+- [x] F5 emisión automática posterior al cobro, solo para cobros posteriores a la activación.
+- [x] F6 representación impresa: ticket 80 mm y A4.
+- [x] F7 nota de crédito, corrección (Jefe/Administrador) y anulación (Administrador).
+- [x] Certificados digitales de ambos RUC recibidos e importados fuera del repositorio (2026-12-01).
+- [x] F3 firma con el certificado de cada RUC y F4 envío/consulta a SUNAT, reintentos y orden original → nota → reemplazo.
+- [x] Prueba desde la interfaz contra SUNAT beta con los certificados reales: código 0 en ambas empresas (2026-12-01).
+- [ ] Usuario SOL secundario por RUC, confirmar sin OSE, aprobar series FF02/BF02/FC02/BC02 y fecha de corte con USQAY.
+- [ ] Tasa de IGV desde el 2027-01-01 (el perfil actual vence el 2026-12-31) y revisión del contador.
+- [ ] Cuenta por comensal e impresora térmica real con comprobante firmado.
+- [ ] F8: certificados en el servidor del cliente, `FISCAL_PROD_TARGET=production` y primera emisión supervisada de El Tayta; luego Sabroso Norte.
+- [ ] RA/RC solo si el contador los requiere.
 
 ## 3. Cocina / Barra — siguiente implementación
 

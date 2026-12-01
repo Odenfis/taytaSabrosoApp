@@ -2,11 +2,13 @@
 
 Se recibieron los Certificados Digitales Tributarios de El Tayta y Sabroso Norte (válidos hasta abril 2028; clave coincidente). Implementado: importación segura del `.p12`, firma con el CDT, envío `sendBill`, consulta `getStatusCdr`, reintentos, orden original → nota → reemplazo, destino beta/producción, descargas e impresión del comprobante y estado del certificado en Configuración. Sin migración. Desde la interfaz, sobre una copia aislada de la base, SUNAT beta aceptó (código 0) boleta, nota de crédito y facturas de El Tayta y una boleta de Sabroso Norte con los certificados reales. Pasaron 106 pruebas del servidor, 85 frontend, la suite fiscal SQL con Chrome (nueva prueba con SUNAT simulado) y la regresión de pedidos/roles. Producción sigue apagada: falta usuario SOL secundario y las respuestas del cliente/contador. Detalle en [facturacion-pruebas.md](facturacion-pruebas.md).
 
+Control de versiones: rama `feature/facturacion-f3-f4`, sin push. Commit `4934370` guarda como base el trabajo previo (F1–F7, sobres 0020 y adelantos 0021, que estaban sin commit) y `c6c4678` contiene F3/F4. La copia de prueba `tayta_fiscal_test_48d9e72bf3214750bd464b5dda2e33c7` (RUC reales solo en esa copia) se conserva para la demostración con SUNAT beta, junto con un administrador de prueba que solo existe allí; eliminarla al terminar. La base de desarrollo `TaytaSabroso` no se modificó y sigue sin 0020–0022. Cliente sin actualizar.
+
 ## 2026-11-22 — Corrección de comprobante solo para Jefe y Administrador
 
 «Corregir comprobante» y «Emitir nuevo comprobante» (ruta `POST /api/fiscal-production/documents/:id/correction`) pasan del permiso `payments.correct` al nuevo `fiscal.correct`, que tienen Jefe de restaurante y Administrador. El Cajero ya no ve el botón y la API le responde 403; conserva «Corregir medio de pago» del Libro de Caja. «Anular con nota de crédito» sigue solo para Administrador. Sin migración. Responde la consulta #15 de `facturacion-pruebas.md`.
 
-Pasaron 101 pruebas del servidor (con aserciones nuevas de `fiscal.correct`), las pruebas frontend, TypeScript y compilaciones; la regresión de pedidos/roles en SQL temporal y Chrome con 195 rechazos por permisos (uno más que antes: Cajero en la corrección) y la suite fiscal SQL completa, incluida la de notas de crédito. Bases temporales eliminadas. Cliente sin actualizar; cambio sin commit.
+Pasaron 101 pruebas del servidor (con aserciones nuevas de `fiscal.correct`), las pruebas frontend, TypeScript y compilaciones; la regresión de pedidos/roles en SQL temporal y Chrome con 195 rechazos por permisos (uno más que antes: Cajero en la corrección) y la suite fiscal SQL completa, incluida la de notas de crédito. Bases temporales eliminadas. Cliente sin actualizar. Incluido después en el commit `4934370` (2026-12-01).
 
 ## 2026-11-22 — IGV de restaurantes en el ticket interno
 
