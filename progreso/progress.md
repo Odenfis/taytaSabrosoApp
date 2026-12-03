@@ -1,3 +1,60 @@
+## 2026-12-02 — Rediseño visual del comprobante electrónico (claro y oscuro)
+
+Pedido del usuario: el panel «Comprobante electrónico» quedaba al fondo de Cobro y del modal posterior, con tipografía más grande que el resto del POS, botones sin jerarquía y el distintivo BETA ilegible en modo claro. Solo cambian interfaz y momento del guardado; API, permisos, cobro y textos legales siguen igual. Sin migración.
+
+**Panel (`ElectronicReceiptPanel.tsx`)**
+- Distintivo «Beta · sin validez tributaria»: píldora `surface-warning-strong-4` / `ink-warning` / `edge-warning-3` con icono. Antes era ámbar oscuro sobre ámbar oscuro en claro y amber-400 sobre amber-200 en oscuro.
+- Tipografía del POS: título de 14 px con icono, etiquetas de 12 px, campos de 14 px y textos de ayuda atenuados.
+- Selector Boleta | Factura como control segmentado (`radiogroup`). DNI/RUC y nombre en dos columnas desde `sm`, dirección solo para factura y búsqueda de DNI como botón icono.
+- Comprobante emitido:
+  - Tipo y número destacados; estado como píldora con icono y tono (aceptado verde, en proceso azul, incierto o revisión ámbar, rechazado rojo).
+  - Acción principal «Imprimir ticket 80 mm»; PDF A4, Compartir, XML y CDR como secundarias iguales con icono.
+  - «Enviar ahora» y «Reintentar envío» solo cuando aplican; «Corregir comprobante» como acción discreta; «Actualizar estado» como icono.
+- Mensajes con tono: error en rojo con `role="alert"`, confirmación en verde.
+- Variantes `card` (tarjeta propia) y `plain` (dentro de un modal); `onAvailability` informa si el módulo está activo.
+- Reglas puras en `src/lib/fiscalReceipt.ts` (`stateTone`, `receiptNeedsSave`), con pruebas en `tests/fiscalReceipt.test.ts`.
+
+**Cobro (`PaymentScreen.tsx`)**
+- El comprobante pasa al inicio de la columna derecha, antes del método de cobro, y «Confirmar Pago y Liberar Mesa» queda fijo al pie.
+- **Se retiró «Guardar datos» (decisión del usuario):** al confirmar se guardan los datos del comprobante (`saveIfNeeded`), solo si difieren de lo guardado o de la boleta a clientes varios, con un límite de 4 s.
+  - Si falla, se pregunta si cobrar igual; los datos se completan en el ticket antes de emitir.
+  - El botón muestra «Guardando comprobante…» y evita el doble clic.
+  - La ruta de cuentas por comensal no cambia.
+
+**Pago completado (`ReceiptModal.tsx`)**
+- Con el módulo activo: dos columnas desde 768 px, con el comprobante a la izquierda y el ticket interno a la derecha. En pantallas estrechas el comprobante va primero.
+- «Imprimir ticket interno» y «Volver a Mesas» quedan en un pie fijo.
+- La cuenta previa conserva una columna, también con pie fijo. La impresión del ticket interno no cambia.
+
+**Libro de Caja (`CashLedgerScreen.tsx`)**
+- El diálogo del comprobante tiene encabezado (hora, detalle e importe), botón X y foco atrapado.
+- Se cierra con Escape y con clic en el fondo, usando `useDialogFocus` y `isBackdropClick`.
+
+**Verificación**
+- TypeScript, 89 pruebas frontend (4 nuevas) y compilación.
+- Recorrido en Chrome sobre `TaytaSabroso` con SUNAT beta, en claro y oscuro, a 390, 1366 y 1920 px.
+- Factura elegida en Cobro sin pulsar guardar → **FF02-3** con el RUC ingresado, aceptada (código 0). Boletas **BF02-5** y **BF02-6** aceptadas. BF02-2 a BF02-4 los emitió el usuario en sus pruebas.
+- Pendiente: la mesa B02 quedó abierta con 1 ítem de una prueba fallida del script.
+- Cambios sin commit en `feature/facturacion-f3-f4`. Cliente sin actualizar.
+
+## 2026-12-01 — Base de desarrollo unificada con facturación
+
+**Causa del problema:** el PIN del administrador fiscal era rechazado porque solo existía en la copia aislada `tayta_fiscal_test_48d9…`, mientras la API usaba `TaytaSabroso`.
+
+**Decisión del usuario:** un solo espacio de trabajo, porque seguirá probando en esta PC.
+
+**Qué se hizo:**
+- Respaldo `COPY_ONLY` con `CHECKSUM` y `RESTORE VERIFYONLY` de la base anterior: `/var/opt/mssql/data/TaytaSabroso_antes_unificar_20261201.bak`.
+- La base anterior se renombró a `TaytaSabroso_antes_fiscal_20261201` (21 migraciones, RUC ficticios).
+- La copia pasó a ser `TaytaSabroso`. Contiene todo el desarrollo, la migración 0022, los RUC reales, los perfiles fiscales y la demo beta.
+- `server/.env` (ignorado por Git, permisos 600) activa `FISCAL_PROD_ENABLED=true` y `FISCAL_PROD_TARGET=beta`, con la carpeta y contraseña de claves de `~/.tayta-secrets/fiscal`.
+- Se arranca con `npm run dev:all`, sin variables extra.
+- El administrador fiscal es «Admin Beta SUNAT».
+
+**Verificado:** `prisma migrate status` al día (22 migraciones), login del administrador y `/api/fiscal-production/delivery` con destino beta, certificados cargados y comprobantes aceptados en ambas empresas.
+
+**Límite:** esta base tuvo envíos beta, por lo que el sistema rechazará `FISCAL_PROD_TARGET=production` en ella. La producción corresponde a la base del cliente (F8). No se tocó la instalación del cliente.
+
 ## 2026-12-01 — Respuestas del cliente sobre facturación electrónica
 
 El cliente confirmó que ninguno de los dos RUC tiene OSE asignada (envío directo a SUNAT) y aprobó las series FF02/BF02/FC02/BC02. La fecha de reemplazo de USQAY queda pendiente. Las preguntas al contador (tasa 2027, plazos, RA/RC, alcance) se enviaron a contabilidad. Para producción falta el usuario SOL secundario de cada RUC. Se detuvieron los servidores de la demostración; la copia `tayta_fiscal_test_48d9e72bf3214750bd464b5dda2e33c7` se conserva para más pruebas.

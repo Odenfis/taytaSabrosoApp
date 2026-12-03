@@ -165,3 +165,24 @@ Lista única para seguimiento. Consultas enviadas al cliente el 2026-11-22. El 2
 - OASIS UBL 2.1: https://docs.oasis-open.org/ubl/os-UBL-2.1/UBL-2.1.zip
 
 La descarga de XSD desde SUNAT respondió HTTP 403; se incorporaron los esquemas oficiales de OASIS. Su fuente y SHA-256 del archivo original constan en `server/resources/ubl21/README.md`.
+
+### Base de desarrollo unificada (2026-12-01)
+
+A pedido del usuario se dejó un solo espacio de trabajo en esta PC. La copia aislada `tayta_fiscal_test_48d9…` (desarrollo + configuración fiscal con RUC reales + demo beta) se renombró a `TaytaSabroso`; la base anterior quedó como `TaytaSabroso_antes_fiscal_20261201` (21 migraciones, RUC ficticios), con respaldo verificado `/var/opt/mssql/data/TaytaSabroso_antes_unificar_20261201.bak` (COPY_ONLY, CHECKSUM, `RESTORE VERIFYONLY`). `server/.env` (ignorado por Git) tiene ahora `FISCAL_PROD_ENABLED=true`, `FISCAL_PROD_TARGET=beta`, carpeta y contraseña de claves; se arranca con `npm run dev:all` sin variables extra. El acceso de administrador fiscal es el usuario «Admin Beta SUNAT».
+
+Verificado: `prisma migrate status` al día (22), login del administrador, `/api/fiscal-production/delivery` con destino beta, ambos certificados cargados (vencen abr-2028) y 5 + 1 comprobantes aceptados. **Esta base tuvo envíos beta: el sistema rechazará `FISCAL_PROD_TARGET=production` en ella.** La producción corresponde a la base del cliente (F8).
+
+### Rediseño visual del comprobante electrónico (2026-12-02)
+
+Panel «Comprobante electrónico» rediseñado para modo claro y oscuro con los tokens existentes:
+- Distintivo BETA legible (antes ámbar oscuro sobre ámbar oscuro en claro).
+- Control segmentado Boleta | Factura y tipografía del POS (etiquetas de 12 px, campos de 14 px).
+- Estado como píldora con icono por tono; «Imprimir ticket 80 mm» como acción principal; PDF A4, Compartir, XML y CDR como secundarias con icono; «Corregir comprobante» como acción discreta.
+- Mensajes de error y de éxito diferenciados.
+
+Cambios por pantalla:
+- **Cobro**: el panel pasa al inicio de la columna derecha y el botón «Confirmar Pago» queda fijo al pie. **Se retiró «Guardar datos»**: los datos se guardan al confirmar el pago (`saveIfNeeded`, solo si cambiaron; si falla se pide confirmación para cobrar igual y se completan en el ticket).
+- **Pago completado**: dos columnas desde 768 px (comprobante a la izquierda, ticket interno a la derecha) con pie fijo; en pantallas estrechas el comprobante va primero.
+- **Libro de Caja**: diálogo con encabezado (hora, detalle e importe), X, Escape y clic fuera.
+
+Verificado: TypeScript, 89 pruebas frontend (nuevas en `tests/fiscalReceipt.test.ts`), compilación y recorrido en Chrome (claro/oscuro, 390, 1366 y 1920 px). Comprobantes beta emitidos en el recorrido, todos con código 0: El Tayta FF02-3 (factura con RUC ingresado en Cobro sin pulsar guardar), BF02-5 y BF02-6. BF02-2 a BF02-4 los emitió el usuario en sus pruebas.

@@ -1,4 +1,4 @@
-import { ElectronicReceiptPanel } from './ElectronicReceiptPanel';
+import { ElectronicReceiptPanel, type ElectronicReceiptHandle, type SaveResult } from './ElectronicReceiptPanel';
 import { NumericInput } from './NumericInput';
 import { FiscalDocumentActions } from './FiscalDocumentActions';
 import { orderNeedsOfflineReview } from '../lib/offlineAuthorization';
@@ -90,12 +90,26 @@ export const PaymentScreen: React.FC = () => {
     setSelection({ scope, id: pm.id });
   };
 
-  const handleConfirmPayment = () => {
-    if (pendingReview || !currentTable || !currentOrder || details.error || !activeCustomMethod) return;
+  const receiptRef = useRef<ElectronicReceiptHandle>(null);
+  const [confirming, setConfirming] = useState(false);
+  const handleConfirmPayment = async () => {
+    if (confirming || pendingReview || !currentTable || !currentOrder || details.error || !activeCustomMethod) return;
     if (hasBills || readSessionCache<unknown[]>(cacheScope, `ts_diner_bills_${currentOrder.id}`, []).length) {
       setSplitPayment(true);
       return;
     }
+    // Los datos del comprobante se guardan al confirmar; el cobro no depende de ello.
+    setConfirming(true);
+    let saved: SaveResult = 'skipped';
+    try {
+      saved = await Promise.race([
+        receiptRef.current?.saveIfNeeded() ?? Promise.resolve<SaveResult>('skipped'),
+        new Promise<SaveResult>(resolve => setTimeout(() => resolve('failed'), 4000)),
+      ]);
+    } finally {
+      setConfirming(false);
+    }
+    if (saved === 'failed' && !window.confirm('No se pudieron guardar los datos del comprobante electrónico. ¿Cobrar de todos modos? Podrá completarlos en el ticket antes de emitir.')) return;
     completePayment(
       currentTable.id,
       activeCustomMethod.name,
@@ -236,6 +250,9 @@ export const PaymentScreen: React.FC = () => {
         {/* Right Column: Payment Methods & Cash Register Breakdown */}
         <section className="w-full lg:w-1/2 p-4 md:p-6 bg-panel-57 overflow-y-auto flex flex-col justify-between gap-6">
           <div className="space-y-5">
+            {/* Comprobante primero: se decide antes del medio de pago y se guarda al confirmar. */}
+            <ElectronicReceiptPanel ref={receiptRef} variant="card" saveOnConfirm companyId={currentOrder.companyId} orderId={currentOrder.id} paid={false} total={currentOrder.total} />
+
             {/* Payment Method Selector */}
             <div>
               <div className="flex items-center justify-between mb-2.5">
@@ -413,20 +430,20 @@ export const PaymentScreen: React.FC = () => {
           </div>
 
           <FiscalDocumentActions companyId={currentOrder.companyId} orderId={currentOrder.id} paid={false} />
-          <ElectronicReceiptPanel companyId={currentOrder.companyId} orderId={currentOrder.id} paid={false} total={currentOrder.total} />
-          {/* Confirm Payment Button */}
-          <div className="pt-4 border-t border-edge-outline-2">
+          {/* Confirm Payment Button: fijo al pie de la columna para no tener que desplazarse */}
+          <div className="sticky bottom-0 z-10 -mx-4 -mb-4 md:-mx-6 md:-mb-6 px-4 pb-4 md:px-6 md:pb-6 pt-4 border-t border-edge-outline-2 bg-panel-57">
             {pendingReview && <p role="alert" className="text-sm text-ink-warning-2">Esta mesa tiene operaciones pendientes que requieren conciliación antes de otro cobro.</p>}{details.error && <p id="payment-validation" role="status" className="mb-3 text-[12px] text-ink-danger">{details.error}</p>}
             <button
               id="btn-confirm-payment"
               type="button"
-              disabled={pendingReview || !!details.error}
+              disabled={confirming || pendingReview || !!details.error}
+              aria-busy={confirming}
               aria-describedby={details.error ? "payment-validation" : undefined}
-              onClick={handleConfirmPayment}
+              onClick={() => void handleConfirmPayment()}
               className="w-full bg-gradient-to-r from-payment-start to-surface-gold-4 text-ink-on-accent-3 hover:brightness-110 active:scale-[0.98] font-black text-[16px] py-4 rounded-xl flex items-center justify-center gap-2 shadow-ui-8 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <span className="material-symbols-outlined fill text-[24px]">check_circle</span>
-              <span>Confirmar Pago y Liberar Mesa</span>
+              <span className={`material-symbols-outlined fill text-[24px] ${confirming ? 'animate-spin' : ''}`}>{confirming ? 'progress_activity' : 'check_circle'}</span>
+              <span>{confirming ? 'Guardando comprobante…' : 'Confirmar Pago y Liberar Mesa'}</span>
             </button>
           </div>
         </section>

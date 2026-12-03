@@ -3,6 +3,8 @@ import { NumericInput } from './NumericInput';
 import { PaymentSummary } from './PaymentSummary';
 import { FiscalDocumentActions } from './FiscalDocumentActions';
 import { usePermission } from '../lib/usePermission';
+import { useDialogFocus } from '../lib/useDialogFocus';
+import { isBackdropClick, type BackdropPress } from '../lib/modalGesture';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { usePOS } from '../context/POSContext';
 import { Transaction, TransactionType } from '../types';
@@ -571,7 +573,7 @@ export const CashLedgerScreen: React.FC = () => {
       </div>
 
       {ticketError && <p role="alert" className="p-3 text-ink-danger">{ticketError}</p>}
-      {receiptTransaction?.orderId && receiptTransaction.companyId && <div role="dialog" aria-modal="true" aria-label="Comprobante electrónico" className="fixed inset-0 z-50 flex items-center justify-center bg-surface-scrim p-4"><div className="bg-panel text-ink-body rounded-xl p-4 max-w-lg w-full max-h-[90vh] overflow-auto"><button type="button" className="min-h-11 mb-3 px-3 border rounded-lg" onClick={()=>setReceiptTransaction(null)}>Cerrar</button><ElectronicReceiptPanel companyId={receiptTransaction.companyId} orderId={receiptTransaction.orderId} billId={receiptTransaction.dinerBillId??undefined} paid /></div></div>}
+      {receiptTransaction?.orderId && receiptTransaction.companyId && <ReceiptDialog transaction={receiptTransaction} onClose={()=>setReceiptTransaction(null)} />}
       {fiscalTransaction?.orderId && <div role="dialog" aria-modal="true" aria-label="Documento de prueba" className="fixed inset-0 z-50 flex items-center justify-center bg-surface-scrim p-4"><div className="bg-panel text-ink-body rounded-xl p-4 max-w-lg w-full max-h-[90vh] overflow-auto"><button type="button" className="min-h-11 mb-3 px-3 border rounded-lg" onClick={()=>setFiscalTransaction(null)}>Cerrar</button><FiscalDocumentActions companyId={fiscalTransaction.companyId} orderId={fiscalTransaction.orderId} billId={fiscalTransaction.dinerBillId??undefined} paid /></div></div>}
       {historicalBill && <DinerReceiptModal bill={historicalBill} company={companies.find((company) => company.id === historicalBill.companyId)} tableNumber={historicalBill.tableNumber} orderNumber={historicalBill.order?.ticketNumber} onClose={() => setHistoricalBill(null)} />}
 
@@ -797,3 +799,40 @@ export const CashLedgerScreen: React.FC = () => {
     </main>
   );
 };
+
+/** Comprobante electrónico de un movimiento del libro: encabezado con el movimiento, X, Escape y clic fuera. */
+function ReceiptDialog({ transaction, onClose }: { transaction: Transaction; onClose: () => void }) {
+  const dialogRef = useDialogFocus();
+  const press = useRef<BackdropPress | null>(null);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const pointer = (event: React.PointerEvent): BackdropPress => ({ pointerId: event.pointerId, x: event.clientX, y: event.clientY, onBackdrop: event.target === event.currentTarget });
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-surface-scrim p-4 backdrop-blur-sm animate-in fade-in duration-200"
+      onPointerDown={event => { press.current = pointer(event); }}
+      onPointerUp={event => { if (isBackdropClick(press.current, pointer(event))) onClose(); press.current = null; }}>
+      <div ref={dialogRef as React.RefObject<HTMLDivElement>} role="dialog" aria-modal="true" aria-labelledby="ledger-receipt-title"
+        className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-edge-outline bg-panel-15 text-ink-body shadow-ui-3 animate-in zoom-in-95 duration-150">
+        <div className="flex items-start justify-between gap-3 border-b border-edge-outline-2 px-5 py-4">
+          <div className="min-w-0">
+            <h2 id="ledger-receipt-title" className="text-[16px] font-bold text-ink-body">Comprobante de la venta</h2>
+            <p className="mt-0.5 truncate text-[12px] text-ink-muted-3">{transaction.time} · {transaction.description}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="text-[15px] font-extrabold text-ink-gold">S/ {Number(transaction.amount).toFixed(2)}</span>
+            <button type="button" aria-label="Cerrar" onClick={onClose}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-ink-muted-2 hover:bg-panel-3 hover:text-ink-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-edge-brand-2">
+              <span aria-hidden="true" className="material-symbols-outlined text-[20px]">close</span>
+            </button>
+          </div>
+        </div>
+        <div className="overflow-y-auto px-5 py-4">
+          <ElectronicReceiptPanel variant="plain" companyId={transaction.companyId!} orderId={transaction.orderId!} billId={transaction.dinerBillId ?? undefined} paid />
+        </div>
+      </div>
+    </div>
+  );
+}

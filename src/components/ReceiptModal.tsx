@@ -24,6 +24,9 @@ export const ReceiptModal: React.FC = () => {
   const isPaid = receiptMode === 'paid';
   const historicalAdditive = lastCompletedOrder ? isHistoricalAdditiveOrder(lastCompletedOrder) : false;
   const [isSharing, setIsSharing] = useState(false);
+  // El comprobante electrónico solo aparece si la empresa lo tiene activo: entonces el modal se abre a dos columnas.
+  const [fiscalAvailable, setFiscalAvailable] = useState(false);
+  const twoColumns = isPaid && fiscalAvailable;
 
   const companyHeader = useMemo<VoucherHeader>(() => {
     const cid = lastCompletedOrder?.companyId;
@@ -64,9 +67,9 @@ export const ReceiptModal: React.FC = () => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-surface-scrim backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-panel-15 border border-edge-outline rounded-2xl w-full max-w-md p-6 shadow-ui-3 space-y-6 animate-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto">
+      <div role="dialog" aria-modal="true" aria-label={isPaid ? 'Pago completado' : 'Cuenta previa'} className={`bg-panel-15 border border-edge-outline rounded-2xl w-full shadow-ui-3 animate-in zoom-in-95 duration-150 max-h-[90vh] flex flex-col overflow-hidden transition-[max-width] ${twoColumns ? 'max-w-md md:max-w-4xl' : 'max-w-md'}`}>
         {/* Modal Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-edge-outline-2">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-edge-outline-2 shrink-0">
           <div className="flex items-center gap-2">
             {isPaid ? (
               <>
@@ -84,13 +87,25 @@ export const ReceiptModal: React.FC = () => {
             )}
           </div>
           <button
+            type="button"
+            aria-label="Cerrar"
             onClick={handleClose}
-            className="text-ink-muted-2 hover:text-ink-body p-1.5 rounded-lg hover:bg-panel-3"
+            className="text-ink-muted-2 hover:text-ink-body p-1.5 rounded-lg hover:bg-panel-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-edge-brand-2"
           >
             <span className="material-symbols-outlined text-[20px]">close</span>
           </button>
         </div>
 
+        {/* Cuerpo: comprobante electrónico (lo principal tras cobrar) + ticket interno */}
+        <div className={`flex-1 overflow-y-auto p-5 ${twoColumns ? 'grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,21rem)] md:items-start' : 'space-y-5'}`}>
+          {isPaid && (
+            <div className={twoColumns ? 'space-y-4' : 'contents'}>
+              <ElectronicReceiptPanel variant="card" onAvailability={setFiscalAvailable} companyId={lastCompletedOrder.companyId} orderId={lastCompletedOrder.id} paid total={lastCompletedOrder.total} />
+              <FiscalDocumentActions companyId={lastCompletedOrder.companyId} orderId={lastCompletedOrder.id} paid />
+            </div>
+          )}
+          <div className="space-y-3">
+            {twoColumns && <p className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wider text-ink-muted-3"><span aria-hidden="true" className="material-symbols-outlined text-[16px]">confirmation_number</span>Ticket interno</p>}
         {/* Printable Ticket Receipt Paper Design */}
         <div
           id="receipt-paper"
@@ -195,8 +210,6 @@ export const ReceiptModal: React.FC = () => {
           </div>
         </div>
 
-        {/* Action Buttons */}
-        <div className="space-y-2.5">
           <button
             type="button"
             onClick={handleShareWhatsApp}
@@ -206,16 +219,19 @@ export const ReceiptModal: React.FC = () => {
             <WhatsAppIcon />
             <span>Compartir por WhatsApp</span>
           </button>
-          {isPaid && <FiscalDocumentActions companyId={lastCompletedOrder.companyId} orderId={lastCompletedOrder.id} paid />}
-          {isPaid && <ElectronicReceiptPanel companyId={lastCompletedOrder.companyId} orderId={lastCompletedOrder.id} paid total={lastCompletedOrder.total} />}
-          <div className="flex gap-3">
+          </div>
+        </div>
+
+        {/* Pie fijo: siempre visible sin desplazarse */}
+        <div className="shrink-0 border-t border-edge-outline-2 bg-panel-15 px-5 py-4">
+          <div className={`flex gap-3 ${twoColumns ? 'md:justify-end md:*:flex-none md:*:px-6' : ''}`}>
             <button
               type="button"
               onClick={handlePrint}
               className="flex-1 bg-panel-3 hover:bg-panel-17 text-ink-body py-3 rounded-xl text-[14px] font-semibold flex items-center justify-center gap-2 transition-colors border border-edge-outline cursor-pointer"
             >
               <span className="material-symbols-outlined text-[20px]">print</span>
-              <span>Imprimir</span>
+              <span>{isPaid ? 'Imprimir ticket interno' : 'Imprimir'}</span>
             </button>
             {isPaid ? (
               <button
