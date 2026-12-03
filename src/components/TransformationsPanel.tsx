@@ -1,11 +1,13 @@
 import { portionBalance, proposePortions, equivalentTotal } from '../../server/src/lib/portion-math';
 import { NumericInput } from './NumericInput';
-import { inventoryButton, inventoryPrimary } from '../lib/inventoryUi';
 import React, { useEffect, useState } from 'react';
 import { usePOS } from '../context/POSContext';
 import { usePermission } from '../lib/usePermission';
-import { useDialogFocus } from '../lib/useDialogFocus';
 import { apiClient, ApiError } from '../lib/api';
+import { btnDanger, btnPrimary, btnQuiet, btnSecondary, cardClass, inputClass, labelClass, segmentClass, segmentGroupClass, BAR_FILLS } from '../lib/uiTone';
+import { balanceSegments, estimatedYield, readiness, stockUsage, yieldTone } from '../lib/transformationView';
+import { Dialog, EmptyState, Icon, Meter, Notice, Pill } from './ui';
+import { BalanceBar, money, ReadinessList, Step, Summary, YieldMeter, type PreviewData } from './transformations/parts';
 
 type Ingredient = { id:string; name:string; unit:string; currentStock:number; costPerUnit:number };
 type Output = { insumoId:string; portions:number; equivalentQuantity:number; equivalentUnit:string };
@@ -17,18 +19,18 @@ const unitsFor=(unit:string)=>['L','ml'].includes(unit)?['L','ml']:['kg','g'];
 const balanceOf=(quantity:string|number,unit:string,outputs:{quantity:string|number;equivalentQuantity:string|number;equivalentUnit:string}[],waste?:{quantity:string|number;unit:string})=>{try{return portionBalance(quantity,unit,outputs,waste)}catch{return null}};
 type Template = { id:string; name:string; sourceId:string; active:boolean; version:number; definition:string };
 type Request = {id:string;templateId:string;quantity:number;outputs:{insumoId:string;quantity:number;equivalentQuantity?:number;equivalentUnit?:string}[];definitionVersion?:3;waste?:{quantity:number;unit:string};previewHash?:string};
-type Preview = {previewHash:string;templateName:string;source:{name:string;unit:string;quantity:number;unitCost:number;stockBefore:number;stockAfter:number};definitionVersion?:number;usefulQuantity?:number;calculatedWaste?:number;wasteEdited?:boolean;declaredWaste?:{quantity:number;unit:string}|null;totalCost:number;wasteQuantity:number;yieldPct:number;outputs:{insumoId:string;name:string;quantity:number;unit:string;unitCost:number;totalCost:number;averageUnitCost:number;stockAfter:number;yieldPct:number;equivalentQuantity?:number;equivalentUnit?:string;equivalentTotal?:number;proposedQuantity?:number;referenceEquivalentQuantity?:number;referenceEquivalentUnit?:string}[];actorUserId?:string;deviceId?:string;createdAt?:string};
+type Preview = PreviewData;
 type Execution = { id:string; snapshot:string;createdAt:string };
-const money=(n:number)=>`S/ ${n.toFixed(2)}`;
-const field='inventory-field mt-1 w-full min-h-11 rounded-lg border border-edge-outline-2 bg-panel-14 px-3 py-2 text-[13px] text-ink-strong';
-const button=inventoryButton + ' !rounded-lg !px-3 !text-[13px]';
-const primary=inventoryPrimary + ' !rounded-lg !px-3 !text-[13px]';
-const card='rounded-xl border border-edge-outline-2 bg-panel-23 p-4 space-y-3 min-w-0';
+const limaTime=(value:string)=>new Date(value).toLocaleString('es-PE',{timeZone:'America/Lima'});
+const field=inputClass+' inventory-field mt-1.5';
+const small=' !min-h-10 !px-3';
+/** Número con hasta 4 decimales para comparar propuestas sin ruido de coma flotante. */
+const same=(a:string|number,b:string|number)=>String(a).trim()!==''&&Math.abs(Number(a)-Number(b))<0.00005;
 
 export function TransformationsPanel(){
   const {activeCompanyId,currentUser,sessionDeviceId,offlineState,refreshInventory}=usePOS();
   const can=usePermission();
-  if(activeCompanyId==='todas')return <p className="p-5 text-ink-muted-2">Selecciona una empresa para gestionar sus transformaciones.</p>;
+  if(activeCompanyId==='todas')return <div className="p-5"><EmptyState icon="conversion_path" title="Selecciona una empresa para gestionar sus transformaciones."/></div>;
   return <Panel key={`${activeCompanyId}:${currentUser?.id}:${sessionDeviceId}`} companyId={activeCompanyId} userId={currentUser?.id??''} deviceId={sessionDeviceId??''} online={offlineState.isOnline&&!offlineState.isSimulatedOffline} manage={can('inventory.manage')} refreshInventory={refreshInventory}/>;
 }
 function Panel({companyId,userId,deviceId,online,manage,refreshInventory}:{key?:string;companyId:string;userId:string;deviceId:string;online:boolean;manage:boolean;refreshInventory:()=>Promise<void>}){
@@ -44,8 +46,6 @@ function Panel({companyId,userId,deviceId,online,manage,refreshInventory}:{key?:
   const [waste,setWaste]=useState<{quantity:string;unit:string}|null>(null);
   const [replacement,setReplacement]=useState<{id:string;quantity:string}|null>(null);
   const [inputRevision,setInputRevision]=useState(0);
-  const replacementRef=useDialogFocus(!!replacement);
-  const deleteDialogRef=useDialogFocus(!!deleting);
   const [preview,setPreview]=useState<Preview|null>(null),[request,setRequest]=useState<Request|null>(null),[detail,setDetail]=useState<Preview|null>(null);
   const [pending,setPending]=useState<Request|null>(null),[skip,setSkip]=useState(0),[confirmedAbsent,setConfirmedAbsent]=useState(false);
   const selected=templates.find(t=>t.id===templateId);
@@ -103,76 +103,251 @@ function Panel({companyId,userId,deviceId,online,manage,refreshInventory}:{key?:
       }else throw e;
     }
   }
+  async function calculate(){
+    const executionId=localStorage.getItem(storageKey+':draft')||crypto.randomUUID();localStorage.setItem(storageKey+':draft',executionId);
+    const r:Request={id:executionId,templateId,quantity:Number(quantity),definitionVersion:3,outputs:executionOutputs.map(o=>({...o,quantity:Number(o.quantity),equivalentQuantity:Number(o.equivalentQuantity)})),...(waste?{waste:{quantity:Number(waste.quantity),unit:waste.unit}}:{})};
+    const p=await apiClient.post<Preview>(base+'/preview'+scope,r);setPreview(p);setRequest({...r,previewHash:p.previewHash});
+  }
+  async function retryPending(){
+    if(!pending)return;
+    // Un 404 no garantiza que otra terminal no esté enviando. Mantener la clave para reintentos;
+    // el abandono solo se permite si el servidor confirma el rechazo de esta solicitud.
+    try{await accepted(await apiClient.post<Execution>(base+'/executions'+scope,pending));}catch(e){if(e instanceof ApiError&&e.status===409&&e.code==='TRANSFORMATION_CONFLICT'){localStorage.removeItem(storageKey);setPending(null);setConfirmedAbsent(false);invalidate();setNotice('Solicitud rechazada. Puedes revisar las cantidades y calcular nuevamente con el mismo identificador.')}else throw e;}
+  }
+  async function removeTemplate(t:Template){
+    await apiClient.post(base+'/templates/'+t.id+'/delete'+scope,{expectedVersion:t.version});if(templateId===t.id){setTemplateId('');setQuantities({});invalidate()}setForm(blank());setDeleting(null);await load();setNotice('Ficha eliminada. El historial se conserva.');
+  }
   const choices=(exclude:string[]=[],portion=false)=><><option value="">Seleccionar insumo</option>{ingredients.filter(i=>!exclude.includes(i.id)&&(portion?i.unit==='Porción':physical.includes(i.unit))).map(i=><option key={i.id} value={i.id}>{i.name} ({i.unit})</option>)}</>;
   const disabled=!loaded||busy||!online||!manage||!!pending||storageBlocked;
-  return <section className="space-y-3 text-[13px] leading-5 text-ink-strong" aria-label="Transformaciones de insumos">
-    <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-lg font-bold leading-6">Transformación y despiece</h2><p className="text-[13px] text-ink-muted-3">Convierte un insumo en cortes o preparaciones. Cada ejecución conserva su rendimiento y costo.</p></div><button className={button} disabled={busy||!online} onClick={()=>run(load)}>Actualizar</button></div>
-    <div className="inline-flex max-w-full flex-wrap gap-1 rounded-xl border border-edge-outline-2 bg-panel-14 p-1" role="group" aria-label="Secciones de transformación">{([['execute','Ejecutar','conversion_path'],['templates','Fichas','description'],['history','Historial','history']] as const).map(([key,label,icon])=><button key={key} aria-pressed={mode===key} className={`min-h-10 rounded-lg px-3 py-1.5 text-[13px] font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-edge-brand ${mode===key ? "bg-surface-brand-solid text-ink-on-brand" : "text-ink-muted-3 hover:bg-panel-19 hover:text-ink-strong"}`} onClick={()=>{setMode(key);setDetail(null)}}><span aria-hidden="true" className="material-symbols-outlined align-middle !text-[18px] mr-1.5">{icon}</span>{label}</button>)}</div>
-    {!online&&<p role="status" className="text-ink-warning">Sin conexión. Las transformaciones requieren confirmación del servidor; no se envían a la cola offline.</p>}
-    {(error||loadError)&&<p role="alert" className="rounded-xl border border-edge-danger-6 p-3 text-ink-danger-2">{error||loadError}</p>}
-    {refreshFailed&&<div role="alert" className="rounded-xl border border-edge-outline-2 p-3 text-ink-warning">La transformación está confirmada, pero falta actualizar las existencias y costos en pantalla. No vuelvas a ejecutarla.<button className={button+" ml-2"} disabled={busy||!online} onClick={()=>run(reloadConfirmedInventory)}>Reintentar actualización</button></div>}
-    {notice&&<p role="status" className="text-ink-success-2">{notice}</p>}
-    {!loaded&&loading&&<p role="status">Cargando fichas e insumos…</p>}
-    {!loaded&&!loading&&<p className="rounded-xl bg-panel-19 p-4 text-sm text-ink-muted-3">{online?"No se pudieron cargar los datos. Usa Actualizar para reintentar.":"Conéctate para consultar las fichas e insumos."}</p>}
-    {pending&&<div className={card}><h3 className="font-bold">Confirmación pendiente</h3><p className="text-sm break-all">Solicitud {pending.id}. Consulta el resultado antes de realizar otra transformación.</p><div className="flex flex-wrap gap-2"><button className={primary} disabled={busy||!online} onClick={()=>run(recover)}>Consultar resultado</button>{confirmedAbsent&&<><button className={button} disabled={busy||!online||!manage} onClick={()=>run(()=>send(pending))}>Reenviar misma solicitud</button><button className={button} disabled={busy||!online} onClick={()=>run(async()=>{
-      // Un 404 no garantiza que otra terminal no esté enviando. Mantener la clave para reintentos;
-      // el abandono solo se permite si el servidor confirma el rechazo de esta solicitud.
-      try{await accepted(await apiClient.post<Execution>(base+'/executions'+scope,pending));}catch(e){if(e instanceof ApiError&&e.status===409&&e.code==='TRANSFORMATION_CONFLICT'){localStorage.removeItem(storageKey);setPending(null);setConfirmedAbsent(false);invalidate();setNotice('Solicitud rechazada. Puedes revisar las cantidades y calcular nuevamente con el mismo identificador.')}else throw e;}
-    })}>Reintentar y revisar si fue rechazada</button></>}</div></div>}
-    {loaded&&mode==='templates'&&<div className="grid gap-4 lg:grid-cols-[minmax(240px,1fr)_2fr]">
-      <div className={card}><h3 className="font-bold">Fichas reutilizables</h3><button className={primary} disabled={disabled} onClick={()=>setForm(blank())}>Nueva ficha</button>{!templates.length&&<p className="text-sm">Crea la primera ficha de transformación.</p>}{templates.map(t=><button key={t.id} className={`${button} w-full text-left ${form.id===t.id?'bg-panel-19 ring-2 ring-edge-brand':''}`} aria-pressed={form.id===t.id} onClick={()=>edit(t)}><span className="block font-bold break-words">{t.name}</span><span className="block text-sm text-ink-muted-3 mt-1">{ingredients.find(i=>i.id===t.sourceId)?.name??"Insumo no disponible"} · {parseDefinition(t.definition).length} resultados</span><span className="block text-xs text-ink-muted-3">Versión {t.version} · {t.active?'Activa':'Inactiva'}{isLegacy(t.definition)?' · Requiere conversión':''}</span></button>)}</div>
-      <form className={card} onSubmit={e=>{e.preventDefault();run(async()=>{const saved=await apiClient.post<Template>(base+'/templates'+scope,{...form,definitionVersion:3,outputs:form.outputs});edit(saved);await load();setNotice('Ficha guardada. Las ejecuciones anteriores no cambian.')})}}>
-        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">{form.expectedVersion?'Editar ficha':'Nueva ficha'}</h3>{form.expectedVersion>0&&<button type="button" className={button+' text-ink-danger-2'} disabled={disabled} onClick={()=>setDeleting(templates.find(t=>t.id===form.id)??null)}>Eliminar ficha</button>}</div>{templates.find(t=>t.id===form.id&&isLegacy(t.definition))&&<p className="rounded-lg bg-panel-19 p-3 text-ink-warning">Esta ficha requiere conversión a porciones. Define el lote de referencia y selecciona resultados con unidad Porción. Los insumos y registros anteriores se conservan.</p>}
-        <label className="block">Nombre<input required maxLength={150} className={field} value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></label>
-        <label className="block">Insumo base<select required className={field} value={form.sourceId} onChange={e=>setForm({...form,sourceId:e.target.value,outputs:form.outputs.map(o=>({...o,equivalentUnit:unitsFor(ingredients.find(i=>i.id===e.target.value)?.unit??'kg')[1]}))})}>{choices()}</select></label>
-        <label className="block">Consumo de referencia ({formSource?.unit??'unidad base'})<NumericInput required className={field} min="0.0001" step="0.0001" value={form.referenceQuantity} onChange={e=>setForm({...form,referenceQuantity:Number(e.target.value)})}/></label>
-        <p className="text-sm text-ink-muted-3">Crea los resultados desde «Nuevo Insumo» con unidad Porción. Cada equivalencia representa el peso o volumen de una porción.</p>
-        {form.outputs.map((o,index)=><div className="rounded-xl border border-edge-outline-2 bg-panel-19 p-3 space-y-2" key={index}>
-          <label className="block">Resultado {index+1}<select aria-label={`Resultado ${index+1}`} required className={field} value={o.insumoId} onChange={e=>setForm({...form,outputs:form.outputs.map((r,n)=>n===index?{...r,insumoId:e.target.value}:r)})}>{choices([form.sourceId,...form.outputs.filter((_,n)=>n!==index).map(r=>r.insumoId)],true)}{o.insumoId&&ingredients.find(i=>i.id===o.insumoId)?.unit!=='Porción'&&<option value={o.insumoId} disabled>Selecciona un insumo en Porción</option>}</select></label>
-          <div className="grid gap-3 sm:grid-cols-3">
-          <label>Porciones<NumericInput required aria-label={`Porciones ${index+1}`} className={field} min="0" step="0.0001" value={o.portions} onChange={e=>setForm({...form,outputs:form.outputs.map((r,n)=>n===index?{...r,portions:Number(e.target.value)}:r)})}/></label>
-          <label>Equivalencia por porción<NumericInput required aria-label={`Equivalencia ${index+1}`} className={field} min="0.0001" step="0.0001" value={o.equivalentQuantity} onChange={e=>setForm({...form,outputs:form.outputs.map((r,n)=>n===index?{...r,equivalentQuantity:Number(e.target.value)}:r)})}/></label>
-          <label>Unidad<select aria-label={`Unidad equivalente ${index+1}`} className={field} value={o.equivalentUnit} onChange={e=>setForm({...form,outputs:form.outputs.map((r,n)=>n===index?{...r,equivalentUnit:e.target.value}:r)})}>{unitsFor(formSource?.unit??'kg').map(u=><option key={u}>{u}</option>)}</select></label></div>
-          <div className="flex flex-wrap justify-between items-center gap-2"><p className="text-ink-muted-3">{o.portions} porciones × {o.equivalentQuantity} {o.equivalentUnit} = {formBalance?.totals[index]??'—'} {formSource?.unit}</p><button type="button" className={button} onClick={()=>setForm({...form,outputs:form.outputs.filter((_,n)=>n!==index)})} aria-label={`Quitar resultado ${index+1}`}>Quitar</button></div>
-        </div>)}
-        <button type="button" className={button} disabled={disabled||form.outputs.length>=100} onClick={()=>setForm({...form,outputs:[...form.outputs,{insumoId:'',portions:0,equivalentQuantity:0,equivalentUnit:unitsFor(formSource?.unit??'kg')[1]}]})}>Añadir resultado</button>
-        <p className="text-ink-muted-3">Cantidad útil: {formBalance?.usefulQuantity??'—'} {formSource?.unit} · Merma prevista: {formBalance?.calculatedWaste??'—'} {formSource?.unit}</p>
-        {formBalance&&formBalance.calculatedWaste<0&&<p role="alert" className="text-ink-danger-2">Los resultados superan el consumo de referencia.</p>}
-        <label className="flex gap-2 items-center min-h-11"><input type="checkbox" checked={form.active} onChange={e=>setForm({...form,active:e.target.checked})}/>Ficha activa</label>
-        <button className={primary} disabled={disabled||!formBalance||formBalance.usefulQuantity<=0||formBalance.calculatedWaste<0||form.outputs.some(o=>!o.insumoId||o.equivalentQuantity<=0||ingredients.find(i=>i.id===o.insumoId)?.unit!=='Porción')}>Guardar ficha</button>
+  const nameOf=(id:string)=>ingredients.find(i=>i.id===id)?.name;
+
+  // Datos de presentación (no alteran reglas ni envíos).
+  const executeView=balanceSegments(Number(quantity)||0,balance,outputs.map(o=>nameOf(o.insumoId)??'Insumo no disponible'));
+  const usage=source?stockUsage(quantity,Number(source.currentStock)):null;
+  const outputsFilled=executionOutputs.length>0&&executionOutputs.every(o=>String(o.quantity).trim()!==''&&String(o.equivalentQuantity).trim()!=='');
+  const checks=readiness({template:!!selected,quantity,stockOk:!stockInsufficient,balanceOk:!invalidBalance,outputsFilled});
+  const estimate=estimatedYield(quantity,balance?.usefulQuantity);
+  const canCalculate=!(disabled||!selected||!quantity||Number(quantity)<=0||stockInsufficient||invalidBalance);
+  const reference=selected&&!isLegacy(selected.definition)?definition(selected.definition).referenceQuantity:undefined;
+  const proposalFor=(portions:number)=>{try{return quantity&&reference?proposePortions(quantity,reference,portions):undefined}catch{return undefined}};
+  const templateView=balanceSegments(Number(form.referenceQuantity)||0,formBalance,form.outputs.map((o,i)=>nameOf(o.insumoId)??`Resultado ${i+1}`));
+  const activeTemplates=templates.filter(t=>t.active&&!isLegacy(t.definition));
+
+  const detailCard=detail&&<section className={cardClass+' space-y-3'} aria-labelledby="transformation-detail-title">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0">
+        <h3 id="transformation-detail-title" className="flex items-center gap-2 text-[15px] font-bold text-ink-body"><Icon name="task_alt" className="text-[20px] text-ink-success"/><span className="min-w-0 break-words">Detalle confirmado · {detail.templateName}</span></h3>
+        {detail.createdAt&&<p className="mt-0.5 text-[12px] text-ink-muted-3">{limaTime(detail.createdAt)}</p>}
+      </div>
+      <button className={btnSecondary+small} onClick={()=>setDetail(null)}><Icon name="close"/>Cerrar detalle</button>
+    </div>
+    <Summary value={detail}/>
+    <p className="break-all text-[11px] text-ink-muted-3">{detail.createdAt&&limaTime(detail.createdAt)} · Usuario: {detail.actorUserId} · Terminal: {detail.deviceId}</p>
+  </section>;
+
+  return <section className="space-y-4 text-[13px] leading-5 text-ink-body" aria-label="Transformaciones de insumos">
+    {/* Encabezado del panel: título, secciones y actualización en una sola franja */}
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="min-w-0">
+        <h2 className="flex items-center gap-2 text-[17px] font-black tracking-tight text-ink-brand"><Icon name="conversion_path" className="text-[22px]"/>Transformación y despiece</h2>
+        <p className="text-[12px] text-ink-muted-3">Convierte un insumo en cortes o preparaciones. Cada ejecución conserva su rendimiento y costo.</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className={segmentGroupClass} role="group" aria-label="Secciones de transformación">{([['execute','Ejecutar','conversion_path'],['templates','Fichas','description'],['history','Historial','history']] as const).map(([key,label,icon])=><button key={key} aria-pressed={mode===key} className={segmentClass(mode===key)} onClick={()=>{setMode(key);setDetail(null)}}><Icon name={icon} className="text-[17px]"/>{label}</button>)}</div>
+        <button className={btnSecondary+small} disabled={busy||!online} onClick={()=>run(load)}><Icon name="refresh" className={`text-[18px] ${loading?'animate-spin':''}`}/>Actualizar</button>
+      </div>
+    </div>
+
+    {!online&&<Notice tone="warning" icon="cloud_off">Sin conexión. Las transformaciones requieren confirmación del servidor; no se envían a la cola offline.</Notice>}
+    {(error||loadError)&&<Notice tone="danger">{error||loadError}</Notice>}
+    {refreshFailed&&<Notice tone="warning" role="alert" action={<button className={btnSecondary+small} disabled={busy||!online} onClick={()=>run(reloadConfirmedInventory)}><Icon name="refresh"/>Reintentar actualización</button>}>La transformación está confirmada, pero falta actualizar las existencias y costos en pantalla. No vuelvas a ejecutarla.</Notice>}
+    {notice&&<Notice tone="success">{notice}</Notice>}
+    {!loaded&&loading&&<p role="status" className="flex items-center gap-2 text-ink-muted-2"><Icon name="progress_activity" className="animate-spin text-[18px]"/>Cargando fichas e insumos…</p>}
+    {!loaded&&!loading&&<EmptyState icon={online?'cloud_sync':'cloud_off'} title={online?"No se pudieron cargar los datos. Usa Actualizar para reintentar.":"Conéctate para consultar las fichas e insumos."}/>}
+    {pending&&<Notice tone="warning" role="none" icon="hourglass_top">
+      <h3 className="font-bold">Confirmación pendiente</h3>
+      <p className="break-all">Solicitud {pending.id}. Consulta el resultado antes de realizar otra transformación.</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button className={btnPrimary+small} disabled={busy||!online} onClick={()=>run(recover)}><Icon name="fact_check"/>Consultar resultado</button>
+        {confirmedAbsent&&<><button className={btnSecondary+small} disabled={busy||!online||!manage} onClick={()=>run(()=>send(pending))}>Reenviar misma solicitud</button><button className={btnSecondary+small} disabled={busy||!online} onClick={()=>run(retryPending)}>Reintentar y revisar si fue rechazada</button></>}
+      </div>
+    </Notice>}
+
+    {/* ───────── Fichas ───────── */}
+    {loaded&&mode==='templates'&&<div className="grid items-start gap-4 lg:grid-cols-[minmax(240px,1fr)_2fr]">
+      <div className={cardClass+' space-y-3'}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 text-[14px] font-bold"><Icon name="description" className="text-[18px] text-ink-brand"/>Fichas reutilizables</h3>
+          <button className={btnPrimary+small} disabled={disabled} onClick={()=>setForm(blank())}><Icon name="add"/>Nueva ficha</button>
+        </div>
+        {!templates.length&&<EmptyState icon="note_add" title="Crea la primera ficha de transformación.">Define el insumo base, el lote de referencia y los resultados en porciones.</EmptyState>}
+        <div className="grid gap-2">
+          {templates.map(t=>{const current=form.id===t.id;return <button key={t.id} aria-pressed={current} onClick={()=>edit(t)}
+            className={`w-full min-w-0 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-edge-brand ${current?'border-edge-brand bg-surface-brand-solid-6 ring-1 ring-edge-brand':'border-edge-outline-3 bg-panel-9 hover:bg-panel-3'}`}>
+            <span className="block break-words text-[14px] font-bold text-ink-body">{t.name}</span>
+            <span className="mt-1 block text-[12px] text-ink-muted-3">{nameOf(t.sourceId)??"Insumo no disponible"} · {parseDefinition(t.definition).length} resultados</span>
+            <span className="mt-2 flex flex-wrap gap-1.5">
+              <Pill tone={t.active?'success':'neutral'}>{t.active?'Activa':'Inactiva'}</Pill>
+              <Pill tone="neutral">Versión {t.version}</Pill>
+              {isLegacy(t.definition)&&<Pill tone="warning" icon="warning">Requiere conversión</Pill>}
+            </span>
+          </button>})}
+        </div>
+      </div>
+      <form className={cardClass+' space-y-5'} onSubmit={e=>{e.preventDefault();run(async()=>{const saved=await apiClient.post<Template>(base+'/templates'+scope,{...form,definitionVersion:3,outputs:form.outputs});edit(saved);await load();setNotice('Ficha guardada. Las ejecuciones anteriores no cambian.')})}}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 text-[15px] font-bold"><Icon name={form.expectedVersion?'edit_note':'note_add'} className="text-[20px] text-ink-brand"/>{form.expectedVersion?'Editar ficha':'Nueva ficha'}</h3>
+          {form.expectedVersion>0&&<button type="button" className={btnQuiet+small+' !text-ink-danger-2'} disabled={disabled} onClick={()=>setDeleting(templates.find(t=>t.id===form.id)??null)}><Icon name="delete"/>Eliminar ficha</button>}
+        </div>
+        {templates.find(t=>t.id===form.id&&isLegacy(t.definition))&&<Notice tone="warning" role="none">Esta ficha requiere conversión a porciones. Define el lote de referencia y selecciona resultados con unidad Porción. Los insumos y registros anteriores se conservan.</Notice>}
+        <fieldset className="grid gap-3 sm:grid-cols-2">
+          <legend className="mb-2 text-[12px] font-bold uppercase tracking-wide text-ink-muted-3">Datos de la ficha</legend>
+          <label className={labelClass+' sm:col-span-2'}>Nombre<input required maxLength={150} className={field} value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></label>
+          <label className={labelClass}>Insumo base<select required className={field} value={form.sourceId} onChange={e=>setForm({...form,sourceId:e.target.value,outputs:form.outputs.map(o=>({...o,equivalentUnit:unitsFor(ingredients.find(i=>i.id===e.target.value)?.unit??'kg')[1]}))})}>{choices()}</select></label>
+          <label className={labelClass}>Consumo de referencia ({formSource?.unit??'unidad base'})<NumericInput required className={field} min="0.0001" step="0.0001" value={form.referenceQuantity} onChange={e=>setForm({...form,referenceQuantity:Number(e.target.value)})}/></label>
+        </fieldset>
+        <fieldset className="space-y-3">
+          <legend className="mb-1 text-[12px] font-bold uppercase tracking-wide text-ink-muted-3">Resultados por lote de referencia</legend>
+          <p className="flex items-start gap-1.5 text-[12px] text-ink-muted-3"><Icon name="info" className="mt-px text-[15px]"/><span>Crea los resultados desde «Nuevo Insumo» con unidad Porción. Cada equivalencia representa el peso o volumen de una porción.</span></p>
+          {form.outputs.map((o,index)=><div className="space-y-2 rounded-xl border border-edge-outline-3 bg-panel-3 p-3" key={index}>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className={labelClass+' min-w-0 flex-1 basis-56'}>Resultado {index+1}<select aria-label={`Resultado ${index+1}`} required className={field} value={o.insumoId} onChange={e=>setForm({...form,outputs:form.outputs.map((r,n)=>n===index?{...r,insumoId:e.target.value}:r)})}>{choices([form.sourceId,...form.outputs.filter((_,n)=>n!==index).map(r=>r.insumoId)],true)}{o.insumoId&&ingredients.find(i=>i.id===o.insumoId)?.unit!=='Porción'&&<option value={o.insumoId} disabled>Selecciona un insumo en Porción</option>}</select></label>
+              <button type="button" className={btnQuiet+small+' !text-ink-danger-2'} onClick={()=>setForm({...form,outputs:form.outputs.filter((_,n)=>n!==index)})} aria-label={`Quitar resultado ${index+1}`}><Icon name="close"/>Quitar</button>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <label className={labelClass}>Porciones<NumericInput required aria-label={`Porciones ${index+1}`} className={field} min="0" step="0.0001" value={o.portions} onChange={e=>setForm({...form,outputs:form.outputs.map((r,n)=>n===index?{...r,portions:Number(e.target.value)}:r)})}/></label>
+              <label className={labelClass}>Equivalencia por porción<NumericInput required aria-label={`Equivalencia ${index+1}`} className={field} min="0.0001" step="0.0001" value={o.equivalentQuantity} onChange={e=>setForm({...form,outputs:form.outputs.map((r,n)=>n===index?{...r,equivalentQuantity:Number(e.target.value)}:r)})}/></label>
+              <label className={labelClass+' col-span-2 sm:col-span-1'}>Unidad<select aria-label={`Unidad equivalente ${index+1}`} className={field} value={o.equivalentUnit} onChange={e=>setForm({...form,outputs:form.outputs.map((r,n)=>n===index?{...r,equivalentUnit:e.target.value}:r)})}>{unitsFor(formSource?.unit??'kg').map(u=><option key={u}>{u}</option>)}</select></label>
+            </div>
+            <p className="flex flex-wrap items-center gap-2 text-[12px] text-ink-muted-3"><span className="tabular-nums">{o.portions} porciones × {o.equivalentQuantity} {o.equivalentUnit}</span><Pill tone="gold">= {formBalance?.totals[index]??'—'} {formSource?.unit}</Pill></p>
+          </div>)}
+          <button type="button" className={btnSecondary+small+' w-full border-dashed'} disabled={disabled||form.outputs.length>=100} onClick={()=>setForm({...form,outputs:[...form.outputs,{insumoId:'',portions:0,equivalentQuantity:0,equivalentUnit:unitsFor(formSource?.unit??'kg')[1]}]})}><Icon name="add"/>Añadir resultado</button>
+        </fieldset>
+        <BalanceBar view={templateView} unit={formSource?.unit??''} label="Lote de referencia"/>
+        <p className="text-[12px] text-ink-muted-3">Cantidad útil: {formBalance?.usefulQuantity??'—'} {formSource?.unit} · Merma prevista: {formBalance?.calculatedWaste??'—'} {formSource?.unit}</p>
+        {formBalance&&formBalance.calculatedWaste<0&&<p role="alert" className="flex items-center gap-1.5 text-ink-danger-2"><Icon name="error" className="text-[16px]"/>Los resultados superan el consumo de referencia.</p>}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-edge-outline-2 pt-4">
+          <label className="flex min-h-11 items-center gap-2 font-semibold"><input type="checkbox" className="h-4 w-4 accent-surface-brand-solid" checked={form.active} onChange={e=>setForm({...form,active:e.target.checked})}/>Ficha activa</label>
+          <button className={btnPrimary} disabled={disabled||!formBalance||formBalance.usefulQuantity<=0||formBalance.calculatedWaste<0||form.outputs.some(o=>!o.insumoId||o.equivalentQuantity<=0||ingredients.find(i=>i.id===o.insumoId)?.unit!=='Porción')}><Icon name="save"/>Guardar ficha</button>
+        </div>
       </form>
     </div>}
-    {replacement&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-surface-scrim p-4"><section ref={replacementRef} role="alertdialog" aria-modal="true" aria-labelledby="replace-title" className={card+" w-full max-w-md shadow-xl"} onKeyDown={e=>{if(e.key==='Escape')setReplacement(null)}}><h3 id="replace-title" className="font-bold">Recalcular propuestas</h3><p>Se reemplazarán las porciones, equivalencias y merma que ajustaste por las propuestas de la ficha.</p><div className="flex gap-2"><button className={button} onClick={()=>setReplacement(null)}>Conservar ajustes</button><button className={primary} onClick={()=>replaceProposal(replacement.id,replacement.quantity)}>Recalcular propuestas</button></div></section></div>}
-    {deleting&&<div className="fixed inset-0 z-50 flex items-center justify-center bg-surface-scrim p-4"><section ref={deleteDialogRef} role="alertdialog" aria-modal="true" aria-labelledby="delete-template-title" className={card+" w-full max-w-md shadow-xl"} onKeyDown={e=>{if(e.key==='Escape'&&!busy)setDeleting(null)}}><h3 id="delete-template-title" className="font-bold">Eliminar ficha</h3><p>¿Eliminar «{deleting.name}»? Su historial y movimientos se conservarán.</p><div className="flex flex-wrap gap-2"><button className={button} onClick={()=>setDeleting(null)}>Cancelar</button><button className={button+' text-ink-danger-2'} disabled={busy||!online||!manage} onClick={()=>run(async()=>{await apiClient.post(base+'/templates/'+deleting.id+'/delete'+scope,{expectedVersion:deleting.version});if(templateId===deleting.id){setTemplateId('');setQuantities({});invalidate()}setForm(blank());setDeleting(null);await load();setNotice('Ficha eliminada. El historial se conserva.')})}>Eliminar ficha</button></div></section></div>}
-    {loaded&&mode==='execute'&&<div className="grid gap-4 lg:grid-cols-[minmax(320px,0.9fr)_minmax(0,1.1fr)]"><div className={card}><h3 className="font-bold flex items-center gap-2"><span aria-hidden="true" className="material-symbols-outlined text-ink-brand">input</span>Insumo consumido</h3>
-      <label className="block">Ficha<select aria-label="Ficha" className={field} disabled={disabled} value={templateId} onChange={e=>changeProposal(e.target.value,quantity)}><option value="">Seleccionar ficha</option>{templates.filter(t=>t.active&&!isLegacy(t.definition)).map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
-      {!templates.some(t=>t.active&&!isLegacy(t.definition))&&<p className="text-sm">Primero crea una ficha en la sección Fichas.</p>}
-      {source&&<><p className="text-sm text-ink-muted-3">{source.name} · Disponible: {Number(source.currentStock)} {source.unit} · Costo: {money(Number(source.costPerUnit))}/{source.unit}</p><label className="block">Cantidad consumida ({source.unit})<NumericInput key={inputRevision} className={field} disabled={disabled} type="number" min="0.0001" step="0.0001" value={quantity} onChange={e=>changeProposal(templateId,e.target.value)}/></label></>}
-      {stockInsufficient&&<p role="alert" className="rounded-lg border border-edge-danger-6 p-3 text-ink-danger-2">Stock insuficiente. Revisa la cantidad consumida o actualiza las existencias.</p>}{outputs.length>0&&<h3 className="font-bold border-t border-edge-outline-2 pt-4">Resultados obtenidos</h3>}{outputs.map((o,index)=>{const i=ingredients.find(i=>i.id===o.insumoId);const actual=executionOutputs[index];return <div className="rounded-lg border border-edge-outline-2 p-3 space-y-2" key={o.insumoId}><h4 className="font-semibold break-words">{i?.name??'Insumo no disponible'}</h4><div className="grid gap-2 sm:grid-cols-3">
-      <label>Porciones obtenidas<NumericInput aria-label={`${i?.name} · porciones obtenidas`} className={field} disabled={disabled} min="0" step="0.0001" value={actual.quantity} onChange={e=>{setQuantities({...quantities,[o.insumoId]:e.target.value});setEdited(true);invalidate()}}/></label>
-      <label>Por cada porción<NumericInput aria-label={`${i?.name} · equivalencia por porción`} className={field} disabled={disabled} min="0.0001" step="0.0001" value={actual.equivalentQuantity} onChange={e=>{setEquivalents({...equivalents,[o.insumoId]:e.target.value});setEdited(true);invalidate()}}/></label>
-      <label>Unidad<select aria-label={`${i?.name} · unidad equivalente`} className={field} disabled={disabled} value={actual.equivalentUnit} onChange={e=>{setEquivalentUnits({...equivalentUnits,[o.insumoId]:e.target.value});setEdited(true);invalidate()}}>{unitsFor(source?.unit??'kg').map(u=><option key={u}>{u}</option>)}</select></label></div>
-      <p className="text-ink-muted-3">Total equivalente: {balance?.totals[index]??'—'} {source?.unit} · Referencia: {o.equivalentQuantity} {o.equivalentUnit}/porción</p></div>})}
-      {source&&<div className="rounded-lg border border-edge-outline-2 p-3 space-y-2"><h3 className="font-bold">Merma {waste?'editada':'calculada'}</h3><div className="grid gap-2 sm:grid-cols-2"><label>Merma<NumericInput aria-label="Merma" disabled={disabled} className={field} min="0" step="0.0001" value={waste?.quantity??(balance?.calculatedWaste??'')} onChange={e=>{setWaste({quantity:e.target.value,unit:waste?.unit??source.unit});invalidate()}}/></label><label>Unidad de merma<select aria-label="Unidad de merma" disabled={disabled} className={field} value={waste?.unit??source.unit} onChange={e=>{const old=waste??{quantity:String(balance?.calculatedWaste??0),unit:source.unit};try{setWaste({quantity:String(equivalentTotal(1,old.quantity,old.unit,e.target.value)),unit:e.target.value})}catch{setWaste({quantity:'',unit:e.target.value})}invalidate()}}>{unitsFor(source.unit).map(u=><option key={u}>{u}</option>)}</select></label></div>
-      {waste&&<button className={button} disabled={disabled} onClick={()=>{setWaste(null);invalidate()}}>Restablecer merma calculada</button>}
-      <p className="text-ink-muted-3">Útil: {balance?.usefulQuantity??'—'} {source.unit} · Diferencia de balance: {balance?.difference??'—'} {source.unit}</p>
-      {quantity&&invalidBalance&&<p role="alert" className="text-ink-danger-2">Revisa las cantidades: el consumo debe coincidir con los resultados y la merma, con al menos un resultado útil.</p>}</div>}
-      {edited&&<p className="text-ink-muted-3">Cantidades ajustadas manualmente respecto a la propuesta.</p>}<button className={primary} disabled={disabled||!selected||!quantity||Number(quantity)<=0||stockInsufficient||invalidBalance} onClick={()=>run(async()=>{const executionId=localStorage.getItem(storageKey+':draft')||crypto.randomUUID();localStorage.setItem(storageKey+':draft',executionId);const r:Request={id:executionId,templateId,quantity:Number(quantity),definitionVersion:3,outputs:executionOutputs.map(o=>({...o,quantity:Number(o.quantity),equivalentQuantity:Number(o.equivalentQuantity)})),...(waste?{waste:{quantity:Number(waste.quantity),unit:waste.unit}}:{})};const p=await apiClient.post<Preview>(base+'/preview'+scope,r);setPreview(p);setRequest({...r,previewHash:p.previewHash})})}>Calcular rendimiento y costo</button>
-    </div><div className={card}><h3 className="font-bold">Revisión antes de confirmar</h3>{preview?<><Summary value={preview}/><p className="text-sm text-ink-muted-3">La merma queda absorbida en el costo de los resultados. Confirmar modifica existencias y registra el kardex de forma definitiva.</p><button className={primary} disabled={disabled||!request} onClick={()=>run(()=>send(request!))}>Confirmar transformación</button></>:<p className="rounded-lg bg-panel-19 p-3 text-ink-muted-3">Completa las cantidades y calcula para revisar merma, rendimiento y costo promedio resultante.</p>}</div></div>}
-    {loaded&&mode==='history'&&<div className={card}><h3 className="font-bold">Ejecuciones confirmadas</h3>{!history.length&&<p>No hay ejecuciones en esta página.</p>}{history.map(h=>{const s=JSON.parse(h.snapshot) as Preview;return <button key={h.id} className={`${button} w-full text-left grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] ${detail?.createdAt===s.createdAt ? "bg-panel-19 ring-2 ring-edge-brand" : ""}`} onClick={()=>setDetail(s)}><span className="min-w-0 break-words">{s.templateName}<small className="block">{new Date(h.createdAt).toLocaleString('es-PE',{timeZone:'America/Lima'})}</small></span><span className="tabular-nums"><span className="block">{s.source.quantity} {s.source.unit} consumidos</span><span className="block text-ink-muted-3">Rendimiento {s.yieldPct}%</span><strong>{money(s.totalCost)}</strong></span></button>})}<div className="flex gap-2"><button className={button} disabled={skip===0||busy} onClick={()=>setSkip(Math.max(0,skip-50))}>Anterior</button><button className={button} disabled={history.length<50||busy} onClick={()=>setSkip(skip+50)}>Siguiente</button></div></div>}
-    {detail&&<div className={card}><div className="flex flex-wrap justify-between gap-3"><h3 className="font-bold">Detalle confirmado · {detail.templateName}</h3><button className={button} onClick={()=>setDetail(null)}>Cerrar detalle</button></div><Summary value={detail}/><p className="text-xs text-ink-muted-3 break-all">{detail.createdAt&&new Date(detail.createdAt).toLocaleString('es-PE',{timeZone:'America/Lima'})} · Usuario: {detail.actorUserId} · Terminal: {detail.deviceId}</p></div>}
+
+    {replacement&&<Dialog labelId="replace-title" title="Recalcular propuestas" icon="restart_alt" tone="warning" alert onClose={()=>setReplacement(null)}
+      footer={<><button className={btnSecondary} onClick={()=>setReplacement(null)}>Conservar ajustes</button><button className={btnPrimary} onClick={()=>replaceProposal(replacement.id,replacement.quantity)}>Recalcular propuestas</button></>}>
+      Se reemplazarán las porciones, equivalencias y merma que ajustaste por las propuestas de la ficha.
+    </Dialog>}
+    {deleting&&<Dialog labelId="delete-template-title" title="Eliminar ficha" icon="delete" tone="danger" alert closeDisabled={busy} onClose={()=>setDeleting(null)}
+      footer={<><button className={btnSecondary} onClick={()=>setDeleting(null)}>Cancelar</button><button className={btnDanger} disabled={busy||!online||!manage} onClick={()=>run(()=>removeTemplate(deleting))}><Icon name="delete"/>Eliminar ficha</button></>}>
+      ¿Eliminar «{deleting.name}»? Su historial y movimientos se conservarán.
+    </Dialog>}
+
+    {/* ───────── Ejecutar ───────── */}
+    {loaded&&mode==='execute'&&<div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
+      <div className={cardClass+' space-y-5'}>
+        <Step n={1} icon="input" title="Insumo consumido">
+          <label className={labelClass}>Ficha<select aria-label="Ficha" className={field} disabled={disabled} value={templateId} onChange={e=>changeProposal(e.target.value,quantity)}><option value="">Seleccionar ficha</option>{activeTemplates.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+          {!activeTemplates.length&&<p className="flex items-center gap-1.5 text-ink-muted-2"><Icon name="info" className="text-[16px]"/>Primero crea una ficha en la sección Fichas.</p>}
+          {source&&<div className="space-y-3 rounded-xl border border-edge-outline-3 bg-panel-3 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong className="min-w-0 break-words text-[14px]">{source.name}</strong>
+              <span className="flex flex-wrap gap-1.5"><Pill tone="neutral" icon="inventory_2">Disponible: {Number(source.currentStock)} {source.unit}</Pill><Pill tone="gold" icon="sell">{money(Number(source.costPerUnit))}/{source.unit}</Pill></span>
+            </div>
+            <label className={labelClass}>Cantidad consumida ({source.unit})
+              <span className="relative mt-1.5 block">
+                <NumericInput key={inputRevision} aria-label={`Cantidad consumida (${source.unit})`} className={inputClass+' inventory-field !pr-14 !text-[16px] font-bold'} disabled={disabled} type="number" min="0.0001" step="0.0001" placeholder="0.0000" value={quantity} onChange={e=>changeProposal(templateId,e.target.value)}/>
+                <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[13px] font-bold text-ink-muted-3">{source.unit}</span>
+              </span>
+            </label>
+            {usage&&<div className="space-y-1">
+              <Meter pct={usage.pct} fill={usage.insufficient?BAR_FILLS.danger:usage.pct>80?BAR_FILLS.warning:BAR_FILLS.brand} label={`Uso del stock disponible: ${usage.pct}%`}/>
+              <p className="flex flex-wrap justify-between gap-x-3 text-[11px] text-ink-muted-3"><span>Usa el {usage.pct}% del disponible</span>{usage.remaining!==null&&<span className="tabular-nums">Quedarán {usage.remaining} {source.unit}</span>}</p>
+            </div>}
+          </div>}
+          {stockInsufficient&&<p role="alert" className={`flex items-start gap-1.5 rounded-xl border px-3 py-2 bg-surface-danger-solid-3 border-edge-danger-6 text-ink-danger-2`}><Icon name="error" className="mt-px text-[16px]"/>Stock insuficiente. Revisa la cantidad consumida o actualiza las existencias.</p>}
+        </Step>
+
+        {outputs.length>0&&<div className="border-t border-edge-outline-2 pt-5"><Step n={2} icon="call_split" title="Resultados obtenidos" aside={edited?<Pill tone="warning" icon="tune">Ajustado manualmente</Pill>:undefined}>
+          {outputs.map((o,index)=>{const i=ingredients.find(i=>i.id===o.insumoId);const actual=executionOutputs[index];const proposed=proposalFor(o.portions);
+            const portionsAdjusted=proposed!==undefined&&String(actual.quantity).trim()!==''&&!same(actual.quantity,proposed);
+            const eqAdjusted=String(actual.equivalentQuantity).trim()!==''&&(!same(actual.equivalentQuantity,o.equivalentQuantity)||actual.equivalentUnit!==o.equivalentUnit);
+            const adjustedField=' !border-edge-warning-5 !bg-surface-warning-strong-9';
+            return <div className="min-w-0 space-y-2 rounded-xl border border-edge-outline-3 bg-panel-9 p-3" key={o.insumoId}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="flex min-w-0 items-center gap-2 break-words text-[14px] font-semibold"><span aria-hidden="true" className={`h-2.5 w-2.5 shrink-0 rounded-full ${executeView.segments.find(s=>s.key==='out-'+index)?.fill??'bg-panel-17'}`}/>{i?.name??'Insumo no disponible'}</h4>
+                <Pill tone="gold">= {balance?.totals[index]??'—'} {source?.unit}</Pill>
+              </div>
+              <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_minmax(0,0.75fr)]">
+                <label className={labelClass}>Porciones obtenidas<NumericInput aria-label={`${i?.name} · porciones obtenidas`} className={field+(portionsAdjusted?adjustedField:'')} disabled={disabled} min="0" step="0.0001" value={actual.quantity} onChange={e=>{setQuantities({...quantities,[o.insumoId]:e.target.value});setEdited(true);invalidate()}}/></label>
+                <span aria-hidden="true" className="hidden pb-3 text-[16px] font-bold text-ink-muted-3 sm:block">×</span>
+                <label className={labelClass}>Por cada porción<NumericInput aria-label={`${i?.name} · equivalencia por porción`} className={field+(eqAdjusted?adjustedField:'')} disabled={disabled} min="0.0001" step="0.0001" value={actual.equivalentQuantity} onChange={e=>{setEquivalents({...equivalents,[o.insumoId]:e.target.value});setEdited(true);invalidate()}}/></label>
+                <label className={labelClass+' col-span-2 sm:col-span-1'}>Unidad<select aria-label={`${i?.name} · unidad equivalente`} className={field} disabled={disabled} value={actual.equivalentUnit} onChange={e=>{setEquivalentUnits({...equivalentUnits,[o.insumoId]:e.target.value});setEdited(true);invalidate()}}>{unitsFor(source?.unit??'kg').map(u=><option key={u}>{u}</option>)}</select></label>
+              </div>
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-ink-muted-3">
+                <span>Total equivalente: {balance?.totals[index]??'—'} {source?.unit} · Referencia: {o.equivalentQuantity} {o.equivalentUnit}/porción</span>
+                {portionsAdjusted&&<Pill tone="warning">Propuesta: {proposed} porciones</Pill>}
+              </p>
+            </div>})}
+        </Step></div>}
+
+        {source&&<div className="border-t border-edge-outline-2 pt-5"><Step n={3} icon="delete_sweep" title="Merma y balance" aside={<Pill tone={waste?'warning':'neutral'}>{waste?'Merma editada':'Merma calculada'}</Pill>}>
+          <BalanceBar view={executeView} unit={source.unit}/>
+          <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.6fr)_auto]">
+            <label className={labelClass}>Merma<NumericInput aria-label="Merma" disabled={disabled} className={field} min="0" step="0.0001" value={waste?.quantity??(balance?.calculatedWaste??'')} onChange={e=>{setWaste({quantity:e.target.value,unit:waste?.unit??source.unit});invalidate()}}/></label>
+            <label className={labelClass}>Unidad de merma<select aria-label="Unidad de merma" disabled={disabled} className={field} value={waste?.unit??source.unit} onChange={e=>{const old=waste??{quantity:String(balance?.calculatedWaste??0),unit:source.unit};try{setWaste({quantity:String(equivalentTotal(1,old.quantity,old.unit,e.target.value)),unit:e.target.value})}catch{setWaste({quantity:'',unit:e.target.value})}invalidate()}}>{unitsFor(source.unit).map(u=><option key={u}>{u}</option>)}</select></label>
+            {waste&&<button className={btnQuiet+small+' col-span-2 sm:col-span-1'} disabled={disabled} onClick={()=>{setWaste(null);invalidate()}}><Icon name="restart_alt"/>Restablecer merma calculada</button>}
+          </div>
+          <p className="text-[12px] text-ink-muted-3">Útil: {balance?.usefulQuantity??'—'} {source.unit} · Diferencia de balance: {balance?.difference??'—'} {source.unit}</p>
+          {quantity&&invalidBalance&&<p role="alert" className="flex items-start gap-1.5 text-ink-danger-2"><Icon name="error" className="mt-px text-[16px]"/>Revisa las cantidades: el consumo debe coincidir con los resultados y la merma, con al menos un resultado útil.</p>}
+        </Step></div>}
+      </div>
+
+      <div className={cardClass+' space-y-4 lg:sticky lg:top-0'}>
+        <h3 className="flex items-center gap-2 text-[15px] font-bold"><Icon name={preview?'fact_check':'checklist'} className="text-[20px] text-ink-brand"/>Revisión antes de confirmar</h3>
+        {preview?<>
+          <Summary value={preview}/>
+          <Notice tone="info" role="none" icon="gavel">La merma queda absorbida en el costo de los resultados. Confirmar modifica existencias y registra el kardex de forma definitiva.</Notice>
+          <button className={btnPrimary+' w-full !min-h-12 !text-[14px]'} disabled={disabled||!request} onClick={()=>run(()=>send(request!))}><Icon name="check_circle"/>Confirmar transformación</button>
+        </>:<>
+          {balance&&Number(quantity)>0?<dl className="grid grid-cols-3 gap-2">
+            <div className="min-w-0 rounded-xl border border-edge-outline-3 bg-panel-9 p-2.5"><dt className="text-[11px] font-semibold uppercase text-ink-muted-3">Útil</dt><dd className="mt-0.5 break-words text-[15px] font-black tabular-nums">{balance.usefulQuantity} {source?.unit}</dd></div>
+            <div className="min-w-0 rounded-xl border border-edge-warning-3 bg-surface-warning-strong-4 p-2.5"><dt className="text-[11px] font-semibold uppercase text-ink-warning">Merma</dt><dd className="mt-0.5 break-words text-[15px] font-black tabular-nums text-ink-warning">{balance.wasteQuantity} {source?.unit}</dd></div>
+            <div className="min-w-0 rounded-xl border border-edge-outline-3 bg-panel-9 p-2.5"><dt className="text-[11px] font-semibold uppercase text-ink-muted-3">Rend. est.</dt><dd className="mt-0.5">{estimate!==null?<YieldMeter pct={estimate} compact/>:'—'}</dd></div>
+          </dl>:<p className="rounded-xl border border-dashed border-edge-outline-3 bg-panel-3 p-3 text-ink-muted-3">Completa las cantidades y calcula para revisar merma, rendimiento y costo promedio resultante.</p>}
+          <ReadinessList items={checks}/>
+          <button className={btnPrimary+' w-full !min-h-12 !text-[14px]'} disabled={!canCalculate} onClick={()=>run(calculate)}><Icon name="calculate"/>Calcular rendimiento y costo</button>
+          <p className="text-center text-[11px] text-ink-muted-3">El cálculo no modifica existencias; podrás revisar antes de confirmar.</p>
+        </>}
+      </div>
+    </div>}
+
+    {/* ───────── Historial ───────── */}
+    {loaded&&mode==='history'&&<div className={`grid items-start gap-4 ${detail?'lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]':''}`}>
+      <div className={cardClass+' space-y-3'}>
+        <h3 className="flex items-center gap-2 text-[14px] font-bold"><Icon name="history" className="text-[18px] text-ink-brand"/>Ejecuciones confirmadas</h3>
+        {!history.length&&<EmptyState icon="history" title="No hay ejecuciones en esta página."/>}
+        <div className="grid gap-2">
+          {history.map(h=>{const s=JSON.parse(h.snapshot) as Preview;const current=detail?.createdAt===s.createdAt;return <button key={h.id} onClick={()=>setDetail(s)} aria-pressed={current}
+            className={`grid w-full min-w-0 gap-2 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-edge-brand sm:grid-cols-[minmax(0,1fr)_auto] ${current?'border-edge-brand bg-surface-brand-solid-6 ring-1 ring-edge-brand':'border-edge-outline-3 bg-panel-9 hover:bg-panel-3'}`}>
+            <span className="min-w-0 break-words">
+              <span className="block text-[14px] font-bold text-ink-body">{s.templateName}</span>
+              <small className="flex items-center gap-1 text-[12px] text-ink-muted-3"><Icon name="schedule" className="text-[14px]"/>{limaTime(h.createdAt)}</small>
+              <span className="mt-1 block text-[12px] text-ink-muted-2 tabular-nums">{s.source.quantity} {s.source.unit} consumidos</span>
+            </span>
+            <span className="flex flex-wrap items-center gap-2 tabular-nums sm:flex-col sm:items-end sm:justify-center">
+              <Pill tone={yieldTone(s.yieldPct)}>Rendimiento {s.yieldPct}%</Pill>
+              <strong className="whitespace-nowrap text-[15px] text-ink-gold">{money(s.totalCost)}</strong>
+            </span>
+          </button>})}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 border-t border-edge-outline-2 pt-3">
+          <button className={btnSecondary+small} disabled={skip===0||busy} onClick={()=>setSkip(Math.max(0,skip-50))}><Icon name="chevron_left"/>Anterior</button>
+          <span className="px-1 text-[12px] font-semibold text-ink-muted-3">Página {Math.floor(skip/50)+1}</span>
+          <button className={btnSecondary+small} disabled={history.length<50||busy} onClick={()=>setSkip(skip+50)}>Siguiente<Icon name="chevron_right"/></button>
+        </div>
+      </div>
+      {detailCard}
+    </div>}
+    {mode!=='history'&&detailCard}
   </section>;
-}
-function Summary({value:p}:{value:Preview}){
-  return <div className="space-y-3">
-    <p className="text-[13px] text-ink-muted-3">{p.source.name} · {p.source.quantity} {p.source.unit} consumidos</p>
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-      {[['Costo consumido',money(p.totalCost)],['Rendimiento',`${p.yieldPct}%`],['Merma',`${p.wasteQuantity} ${p.source.unit}`]].map(([label,value])=><div key={label} className="rounded-xl border border-edge-outline-2 bg-panel-19 p-3 min-w-0"><p className="text-xs text-ink-muted-3">{label}</p><strong className="block text-base mt-1 tabular-nums break-words">{value}</strong></div>)}
-    </div>
-    {p.definitionVersion===3&&<div className="rounded-lg border border-edge-outline-2 p-3 space-y-2"><p>Cantidad útil: {p.usefulQuantity} {p.source.unit} · Merma {p.wasteEdited?'editada':'automática'}: {p.wasteQuantity} {p.source.unit}</p>{p.declaredWaste&&<p>Declarada: {p.declaredWaste.quantity} {p.declaredWaste.unit} · Calculada: {p.calculatedWaste} {p.source.unit}</p>}{p.outputs.map(o=><div key={o.insumoId} className="border-t border-edge-outline-2 pt-2"><strong>{o.name}</strong><p>{o.quantity} porciones × {o.equivalentQuantity} {o.equivalentUnit} = {o.equivalentTotal} {p.source.unit}</p><p className="text-xs text-ink-muted-3">Propuesta: {o.proposedQuantity} porciones · Referencia: {o.referenceEquivalentQuantity} {o.referenceEquivalentUnit}/porción</p></div>)}</div>}
-    <div className="hidden 2xl:block overflow-x-auto rounded-xl border border-edge-outline-2">
-      <table className="w-full text-sm text-left"><caption className="sr-only">Costos y existencias de los resultados</caption><thead className="bg-panel-19 text-xs text-ink-muted-3"><tr>{['Resultado','Obtenido','Asignado','Costo obtenido / unidad','Promedio final / unidad','Stock final'].map(h=><th key={h} scope="col" className="p-3">{h}</th>)}</tr></thead><tbody>{p.outputs.map(o=><tr key={o.insumoId} className="border-t border-edge-outline-2"><th scope="row" className="p-3 font-semibold">{o.name}<small className="block text-ink-muted-3">Rendimiento {o.yieldPct}%</small></th>{[`${o.quantity} ${o.unit}`,money(o.totalCost),`S/ ${o.unitCost.toFixed(4)}`,`S/ ${o.averageUnitCost.toFixed(4)}`,`${o.stockAfter} ${o.unit}`].map((v,i)=><td key={i} className="p-3 tabular-nums whitespace-nowrap">{v}</td>)}</tr>)}</tbody></table>
-    </div>
-    <div className="grid gap-3 sm:grid-cols-2 2xl:hidden">{p.outputs.map(o=><div key={o.insumoId} className="rounded-xl border border-edge-outline-2 p-3"><strong className="break-words">{o.name}</strong><p className="text-xs text-ink-muted-3 mt-1">Obtenido: {o.quantity} {o.unit} · Rendimiento {o.yieldPct}%</p><dl className="mt-3 space-y-2 text-sm">{[['Costo asignado',money(o.totalCost)],['Costo obtenido',`S/ ${o.unitCost.toFixed(4)}/${o.unit}`],['Promedio final',`S/ ${o.averageUnitCost.toFixed(4)}/${o.unit}`],['Stock final',`${o.stockAfter} ${o.unit}`]].map(([label,value])=><div key={label} className="flex flex-wrap justify-between gap-x-3 gap-y-1"><dt className="text-ink-muted-3">{label}</dt><dd className="font-semibold tabular-nums">{value}</dd></div>)}</dl></div>)}</div>
-  </div>;
 }

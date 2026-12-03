@@ -1,3 +1,37 @@
+## 2026-12-02 — Rediseño visual de Transformaciones y Sobres de ahorro
+
+Pedido del usuario: antes de entregar al cliente, que Transformaciones y Sobres se vean como parte del diseño oficial del POS y sean más cómodos de usar. Solo cambia la interfaz; API, permisos, cálculo (`portion-math`), idempotencia (claves locales, `previewHash`, recuperación de pendientes) y validaciones siguen igual. Sin migración.
+
+**Base común**
+- `src/lib/uiTone.ts`: tonos (`TONES`, ahora también usados por `fiscalReceipt.ts`), botones, campos, segmentado y rellenos de barras, solo con tokens del tema.
+- `src/components/ui.tsx`: `Icon`, `Notice` (aviso con tono y `role` correcto), `Pill`, `StatCard` (tarjeta KPI del Libro de Caja), `Meter`, `Dialog` (X, Escape, foco atrapado y clic fuera) y `EmptyState`.
+
+**Transformaciones (`TransformationsPanel.tsx` + `transformations/parts.tsx`)**
+- Encabezado compacto con el segmentado Ejecutar | Fichas | Historial y «Actualizar» en la misma franja.
+- Ejecutar en 3 pasos numerados:
+  1. Ficha y consumo: tarjeta del insumo base con disponible, costo y barra de uso del stock.
+  2. Resultados: fila compacta porciones × equivalencia con el total; el campo ajustado se resalta y muestra la propuesta.
+  3. Merma y balance: barra apilada (resultados, merma en ámbar, faltante en rojo) con estado «Balance cuadrado».
+- Columna de revisión fija: estimación en vivo (útil, merma, rendimiento), lista de requisitos que explica por qué no se puede calcular y el botón «Calcular rendimiento y costo». Tras calcular, KPI con tono, rendimiento con barra y «Confirmar transformación».
+- Fichas en tarjetas con píldoras (Activa, Versión, Requiere conversión) y editor por secciones con barra del lote de referencia. Historial con píldora de rendimiento, página actual y detalle a la derecha en pantallas anchas.
+- Diálogos «Recalcular propuestas» y «Eliminar ficha» con el diálogo común.
+- Reglas puras en `src/lib/transformationView.ts` (`balanceSegments`, `stockUsage`, `readiness`, `estimatedYield`, `yieldTone`).
+
+**Sobres de ahorro (`EnvelopeScreen.tsx`)**
+- Encabezado oficial (icono, título de marca, empresa) con KPI: caja confirmada (ámbar sin turno), efectivo en sobres y sobres activos.
+- Tarjetas de sobre con alcancía, saldo en dorado, proporción sobre el total y acciones rápidas «Depositar» / «Retirar» que preparan la transferencia y llevan el foco al importe. Inactivos atenuados con píldora.
+- Transferencia: origen y destino con «Disponible», botón ⇄, importe con prefijo S/, vista previa «Después de la transferencia» y avisos (mismo origen y destino, importe mayor al saldo, sin turno). El servidor sigue validando.
+- «Eliminar» usa un diálogo propio en lugar de `window.confirm`. Mensajes con tono (éxito verde, error rojo, sin conexión ámbar).
+- Historial como línea de tiempo con icono por tipo, «Limpiar filtros» e indicador de página.
+- Reglas puras en `src/lib/envelopeView.ts` (`transferPreview` en céntimos, `envelopeShare`, `movementStyle`).
+
+**Verificación**
+- TypeScript, 99 pruebas frontend (10 nuevas), 106 del servidor y compilación.
+- `test:transformations:sql -- --browser`: SQL, HTTP y Chrome aprobados sin cambiar selectores (respuesta perdida, segunda terminal, historial, 390 px y temas).
+- `test:orders:sql -- --roles`: aprobada, incluido el recorrido de Sobres (apertura, transferencia con respuesta perdida, renombre, desactivación y distribución en claro/oscuro a 1366, 1920, 390 px y 200 %). Se añadió al recorrido la comprobación del diálogo «Eliminar» y capturas en `/tmp/tayta-sobres-*.png`.
+- Bases temporales eliminadas. Los errores de auditoría del log son inducidos por las pruebas de rollback.
+- Cliente sin actualizar.
+
 ## 2026-12-02 — Rediseño visual del comprobante electrónico (claro y oscuro)
 
 Pedido del usuario: el panel «Comprobante electrónico» quedaba al fondo de Cobro y del modal posterior, con tipografía más grande que el resto del POS, botones sin jerarquía y el distintivo BETA ilegible en modo claro. Solo cambian interfaz y momento del guardado; API, permisos, cobro y textos legales siguen igual. Sin migración.

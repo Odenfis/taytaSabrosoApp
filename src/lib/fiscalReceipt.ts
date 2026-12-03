@@ -1,3 +1,5 @@
+import { TONES } from './uiTone';
+
 /** Reglas de presentación y guardado del panel «Comprobante electrónico» (sin React, testeables). */
 export type FiscalDocumentType = '01' | '03';
 export type ReceiptFields = { documentType: FiscalDocumentType; recipientId: string; recipientName: string; recipientAddress: string };
@@ -5,13 +7,6 @@ export type StateTone = { label: string; icon: string; className: string; spin?:
 
 export const ANONYMOUS_ID = '00000000';
 export const ANONYMOUS_NAME = 'CLIENTES VARIOS';
-
-const TONES = {
-  success: 'bg-surface-success-strong text-ink-success-2 border-edge-success',
-  info: 'bg-panel-3 text-ink-info border-edge-info',
-  warning: 'bg-surface-warning-strong-4 text-ink-warning border-edge-warning-3',
-  danger: 'bg-surface-danger-solid-3 text-ink-danger border-edge-danger',
-};
 
 /** Etiqueta corta, icono Material y tono de color de cada estado del comprobante. */
 export function stateTone(state: string): StateTone {

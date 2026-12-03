@@ -298,6 +298,8 @@ try {
         assert.equal(receipt.status(), 200);
         await route.abort('failed');
       }, {times:1});
+      await page.getByText('Después de la transferencia').waitFor();
+      await page.screenshot({path:'/tmp/tayta-sobres-transferencia.png'});
       await page.getByRole('button',{name:'Registrar transferencia'}).click();
       const verify = page.getByRole('button',{name:'Verificar movimiento'});
       await verify.waitFor();
@@ -326,6 +328,12 @@ try {
       }
       await envelopes.getByText('Sobre vacío',{exact:true}).locator('xpath=../../..').getByRole('button',{name:'Desactivar'}).click();
       await envelopes.getByText('Sobre vacío · Inactivo',{exact:true}).waitFor();
+      await envelopes.getByText('Sobre vacío · Inactivo',{exact:true}).locator('xpath=../../..').getByRole('button',{name:'Eliminar'}).click();
+      const deleteDialog=page.getByRole('alertdialog',{name:'Eliminar sobre'});
+      await deleteDialog.getByText(/historial se conserva/).waitFor();
+      await page.keyboard.press('Escape');
+      await deleteDialog.waitFor({state:'detached'});
+      await envelopes.getByText('Sobre vacío · Inactivo',{exact:true}).waitFor();
       for (const theme of ['light','dark']) {
         for (const [width,height,zoom] of [[1366,768,1],[1920,1080,1],[390,844,1],[1366,768,2]]) {
           await page.setViewportSize({width,height});
@@ -352,6 +360,7 @@ try {
             return {gap:button.top-field.bottom,height:button.height,overflow:main.scrollWidth-main.clientWidth};
           });
           assert.ok(layout.gap>=16*zoom-1 && layout.height>=40*zoom-1 && layout.overflow<=1,JSON.stringify(layout));
+          await page.waitForTimeout(400); await page.screenshot({path:`/tmp/tayta-sobres-${theme}-${width}${zoom>1?'-zoom':''}.png`});
         }
       }
       await page.evaluate(()=>document.documentElement.style.zoom='');

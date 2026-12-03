@@ -2,6 +2,8 @@
 
 Actualizado el 14 de noviembre de 2026. Acceso: **Kardex & Stock → Transformaciones**, para administrador y jefe de restaurante, con una empresa seleccionada.
 
+> 2026-12-02: rediseño visual de la pestaña (Ejecutar en 3 pasos con barra de balance y lista de requisitos, fichas en tarjetas, historial con detalle lateral). Mismo flujo, reglas y selectores de prueba; detalle en `progress.md`.
+
 ## Uso y conversión de fichas
 
 1. Registrar la materia prima en kg/g o L/ml. Registrar cada resultado como un insumo con unidad **Porción**, inicialmente con stock cero cuando corresponda. No se convierte automáticamente la unidad de insumos existentes ni sus recetas.
