@@ -12,7 +12,7 @@ La fase local está validada; este procedimiento se ejecuta en una ventana super
 
 ## Actualización
 
-El archivo `actualizar-cliente.bat` incorpora una comprobación de roles antes de detener app/web. No transforma usuarios. La conciliación de stock y la configuración de mesas son operaciones separadas y no se ejecutan durante esta actualización.
+El archivo `actualizar-cliente.bat` incorpora una comprobación de roles antes de detener app/web. No transforma usuarios. La conciliación de stock y la configuración de mesas son operaciones separadas: el actualizador no las ejecuta (ver la guía de la entrega).
 
 Con app/web detenidos, aplicar exclusivamente `prisma migrate deploy` y verificar `prisma migrate status`. Nunca ejecutar el inicializador de instalación nueva. Registrar commit, imagen, migraciones e informes. Iniciar y verificar `/health`, login y lectura SQL. Recargar cada terminal con la misma URL y revisar su cola antes de operar.
 
@@ -38,7 +38,7 @@ Si falla una migración o validación, mantener detenidas las ventas. Conservar 
 | Cajero (cajera) | Abrir y gestionar comandas, despachar, cobrar, movimientos de caja y cierre | Sin administrar catálogo/stock ni corregir comprobantes electrónicos; corrección de medio de pago exige PIN administrativo |
 | Mesero (mozo) | Cualquier mesa de su empresa, pedidos, cocina y marcar por cobrar | Sin cobros, caja ni cifras financieras; ve precios y total del pedido |
 
-Cambios de perfil, empresa, PIN o estado cierran las sesiones afectadas. Las operaciones offline preservan su autor: un cambio de usuario no autoriza su envío. Los tickets continúan siendo internos; esta fase no incorpora facturación electrónica.
+Cambios de perfil, empresa, PIN o estado cierran las sesiones afectadas. Las operaciones offline preservan su autor: un cambio de usuario no autoriza su envío. Los tickets continúan siendo internos. La facturación electrónica está instalada pero apagada hasta su puesta en producción supervisada; cuando se active, «Corregir comprobante» corresponde a Jefe de restaurante y Administrador (permiso `fiscal.correct`) y «Anular con nota de crédito» solo al Administrador.
 
 ## Archivo de usuarios
 

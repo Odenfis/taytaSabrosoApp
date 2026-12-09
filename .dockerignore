@@ -12,3 +12,7 @@ progreso/evidencias
 /deploy/client/app.env
 /deploy/client/initial-config.json
 /deploy/client/reports
+*.p12
+*.pfx
+*.pem
+fiscal-keys/

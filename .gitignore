@@ -10,3 +10,9 @@ coverage/
 /deploy/client/app.env
 /deploy/client/initial-config.json
 /deploy/client/reports/
+
+# Certificados y claves fiscales: nunca en el repositorio
+*.p12
+*.pfx
+*.pem
+fiscal-keys/

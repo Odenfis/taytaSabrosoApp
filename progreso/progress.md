@@ -1,3 +1,20 @@
+## 2026-12-09 — Preparación de la primera versión para el cliente
+
+Pedido del usuario: dejar lista una primera versión completa para actualizar hoy al cliente, que tiene una versión antigua y solo ha cargado productos, recetas e información general (empresas, cuentas bancarias, medios de pago). Decisiones del usuario: **facturación electrónica instalada pero apagada** (la base del cliente no debe enviar nunca a SUNAT beta para poder pasar a producción), **migrar la base actual** con respaldo previo, verificar la versión instalada en el equipo del cliente e integrar la rama en `main` con push.
+
+**Repositorio**
+- `deploy/client/ACTUALIZACION-PORCIONES.md` pasa a `ACTUALIZACION-PRIMERA-VERSION.md`: identificación de commit, imagen y migraciones del cliente (puede estar entre 0007 y 0019), limpieza de cambios locales (puerto 8443), respaldo COPY_ONLY/CHECKSUM, `.bat`, `APP_VERSION`, informes de mesas y existencias negativas tras migrar y recuperación con la imagen anterior etiquetada.
+- `README.md`, `ROLES.md` y `ACEPTACION-PRUEBAS.md`: las tres banderas fiscales forzadas a false, sin panel ni pestaña fiscal, datos previos presentes, IGV 10,5 % del ticket interno y adelanto a trabajador.
+- `app.env.example`: líneas SOL de ambos RUC y aviso sobre beta. `.gitignore` y `.dockerignore` excluyen `*.p12`, `*.pfx`, `*.pem` y `fiscal-keys/`.
+
+**Verificación**
+- Lint, 99 pruebas frontend, 106 del servidor y ambas compilaciones.
+- Ensayo de migración con el respaldo del 2026-10-26 (`TaytaSabroso_before_igv_20261026.bak`, 6 migraciones) restaurado en una base temporal: `migrate deploy` aplicó 0007–0022, `migrate status` al día (22) y `report-user-roles --check` con código 0. Las 25 tablas originales tienen las mismas filas y el mismo checksum antes y después. Bases temporales eliminadas.
+- Las migraciones 0008–0022 no contienen `DELETE`, `DROP`, `UPDATE`, `TRUNCATE` ni renombres.
+- El código no cambió desde las suites SQL/Chrome del 2026-12-02; no se repitieron.
+
+**Pendiente en el cliente:** identificar versión y migraciones, respaldo verificado, `actualizar-cliente.bat` (primera ejecución real en Windows), informes de mesas/stock, aceptación en terminales y registro de commit, imagen y `migrate status`. La activación fiscal (F8) sigue esperando usuario SOL secundario, fecha de corte con USQAY y tasa 2027.
+
 ## 2026-12-02 — Rediseño visual de Transformaciones y Sobres de ahorro
 
 Pedido del usuario: antes de entregar al cliente, que Transformaciones y Sobres se vean como parte del diseño oficial del POS y sean más cómodos de usar. Solo cambia la interfaz; API, permisos, cálculo (`portion-math`), idempotencia (claves locales, `previewHash`, recuperación de pendientes) y validaciones siguen igual. Sin migración.
@@ -30,7 +47,17 @@ Pedido del usuario: antes de entregar al cliente, que Transformaciones y Sobres 
 - `test:transformations:sql -- --browser`: SQL, HTTP y Chrome aprobados sin cambiar selectores (respuesta perdida, segunda terminal, historial, 390 px y temas).
 - `test:orders:sql -- --roles`: aprobada, incluido el recorrido de Sobres (apertura, transferencia con respuesta perdida, renombre, desactivación y distribución en claro/oscuro a 1366, 1920, 390 px y 200 %). Se añadió al recorrido la comprobación del diálogo «Eliminar» y capturas en `/tmp/tayta-sobres-*.png`.
 - Bases temporales eliminadas. Los errores de auditoría del log son inducidos por las pruebas de rollback.
-- Cliente sin actualizar.
+- Revisión visual con las capturas de las suites (claro y oscuro). Se corrigió el importe del historial de Sobres que se partía en móvil y la píldora «Exceso de» vacía cuando la merma calculada era negativa.
+
+**Diferencias con el plan**
+- Ejecutar, Fichas e Historial siguen dentro de `TransformationsPanel.tsx`; separarlos obligaba a pasar casi todo el estado del panel. Solo las piezas visuales pasaron a `transformations/parts.tsx`, y la lógica del panel se comparó con la original: es idéntica.
+- Sobres y Transformaciones van en un solo commit.
+
+**Estado**
+- Commits en `feature/facturacion-f3-f4`: `b16b32e` (comprobante electrónico) y `dfe5f93` (Transformaciones y Sobres).
+- El usuario revisó el resultado y lo aprobó («Quedó excelente»).
+- Sin push y cliente sin actualizar hasta que el usuario lo indique.
+- Pendiente antes de entregar: un recorrido manual con datos reales en `TaytaSabroso`, porque las pruebas visuales usaron bases temporales.
 
 ## 2026-12-02 — Rediseño visual del comprobante electrónico (claro y oscuro)
 
@@ -69,7 +96,7 @@ Pedido del usuario: el panel «Comprobante electrónico» quedaba al fondo de Co
 - Recorrido en Chrome sobre `TaytaSabroso` con SUNAT beta, en claro y oscuro, a 390, 1366 y 1920 px.
 - Factura elegida en Cobro sin pulsar guardar → **FF02-3** con el RUC ingresado, aceptada (código 0). Boletas **BF02-5** y **BF02-6** aceptadas. BF02-2 a BF02-4 los emitió el usuario en sus pruebas.
 - Pendiente: la mesa B02 quedó abierta con 1 ítem de una prueba fallida del script.
-- Cambios sin commit en `feature/facturacion-f3-f4`. Cliente sin actualizar.
+- Commit `b16b32e` en `feature/facturacion-f3-f4`. Cliente sin actualizar.
 
 ## 2026-12-01 — Base de desarrollo unificada con facturación
 

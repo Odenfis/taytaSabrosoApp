@@ -1,6 +1,6 @@
 # Plan pendiente — Ruta a producción
 
-> Actualizado: **2026-12-01** (facturación electrónica). Orden vigente acordado con el usuario.
+> Actualizado: **2026-12-09** (primera versión para el cliente). Orden vigente acordado con el usuario.
 > Evidencia e historial: `progreso/progress.md`.
 > El primer bloque implementado es **sesiones y arranque de producción**.
 > Su cierre técnico no significa que el sistema completo esté listo para el piloto.
@@ -106,6 +106,7 @@ Detalle, decisiones y seguimiento del cliente: `progreso/facturacion-pruebas.md`
 - [ ] Usuario SOL secundario por RUC y fecha de corte con USQAY (por definir).
 - [ ] Tasa de IGV desde el 2027-01-01 (el perfil actual vence el 2026-12-31) y revisión del contador.
 - [ ] Cuenta por comensal e impresora térmica real con comprobante firmado.
+- [x] Primera versión para el cliente preparada con facturación instalada pero apagada (2026-12-09; ver `deploy/client/ACTUALIZACION-PRIMERA-VERSION.md`).
 - [ ] F8: certificados en el servidor del cliente, `FISCAL_PROD_TARGET=production` y primera emisión supervisada de El Tayta; luego Sabroso Norte.
 - [ ] RA/RC solo si el contador los requiere.
 
