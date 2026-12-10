@@ -115,7 +115,7 @@ Table productos {
   nombre nvarchar(150) [not null]
   descripcion nvarchar(500) [not null]
   precio decimal(12,2) [not null]
-  categoria nvarchar(20) [not null]
+  categoria nvarchar(20) [not null, note: 'código de categorias_producto (sin FK)']
   imagen nvarchar(1000) [not null]
   disponible boolean [not null, default: true]
   tiene_receta boolean [not null, default: false]
@@ -127,6 +127,21 @@ Table productos {
   indexes {
     (empresa_id, categoria) [name: 'ix_productos_empresa_id_categoria']
     (empresa_id, disponible) [name: 'ix_productos_empresa_id_disponible']
+  }
+}
+
+// Prisma model: ProductCategory — catálogo global (ambas empresas); 0023
+Table categorias_producto {
+  codigo nvarchar(20) [pk, note: 'estable; productos/recetas lo guardan como texto']
+  nombre nvarchar(60) [not null]
+  orden int [not null, default: 0]
+  activo boolean [not null, default: true]
+  version int [not null, default: 1]
+  creado_en datetime [not null, default: `now()`]
+  actualizado_en datetime [not null, default: `now()`]
+
+  indexes {
+    (activo, orden) [name: 'categorias_producto_activo_orden_idx']
   }
 }
 

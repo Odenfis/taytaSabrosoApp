@@ -3,6 +3,7 @@
 // con REST en POSContext (merge de mesa + GET de orden si la tengo abierta).
 import { io, type Socket } from 'socket.io-client';
 import { requireAuthentication } from './api';
+import { PRODUCT_CATEGORIES_CHANGED } from './productCategories';
 
 export interface TableChangedEvent {
   tableId: string;
@@ -220,6 +221,8 @@ export function connectRealtime(opts: {
   socket.on('paymentMethod:changed', (e: PaymentMethodChangedEvent) => onPaymentMethodChanged(e));
   socket.on('printer:changed', (e: PrinterChangedEvent) => onPrinterChanged(e));
   socket.on('product:changed', (e: ProductChangedEvent) => onProductChanged(e));
+  // Catálogo global de categorías: el store de categorías recarga al recibir el aviso.
+  socket.on('productCategory:changed', () => window.dispatchEvent(new Event(PRODUCT_CATEGORIES_CHANGED)));
   socket.on('transaction:changed', (e: TransactionChangedEvent) => onTransactionChanged(e));
   socket.on('shift:changed', (e: ShiftChangedEvent) => onShiftChanged(e));
 }

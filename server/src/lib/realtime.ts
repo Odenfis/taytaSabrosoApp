@@ -249,6 +249,23 @@ export function emitProductChanged(companyId: string | null, payload: ProductCha
   }
 }
 
+export interface ProductCategoryChangedPayload {
+  action: 'create' | 'update' | 'reorder';
+  code: string | null;
+  name: string | null;
+  active: boolean | null;
+  updatedAt: string;
+}
+
+/** Catálogo global: avisa a las terminales de ambas empresas que ven productos. */
+export function emitProductCategoryChanged(payload: ProductCategoryChangedPayload): void {
+  try {
+    for (const company of ['el-tayta', 'el-sabroso']) io?.to(permissionRoom(company, 'products.sale_read')).emit('productCategory:changed', payload);
+  } catch {
+    /* realtime best-effort: nunca romper la operación */
+  }
+}
+
 export function emitOrderTable(
   companyId: string,
   table: { id: string; status?: string | null; currentOrderId?: string | null; waiter?: string | null } | null,

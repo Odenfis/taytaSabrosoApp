@@ -1,3 +1,72 @@
+## 2026-12-10 — Categorías de productos administrables (migración 0023)
+
+Pedido del usuario: el cliente quiere crear categorías nuevas. Antes eran cinco valores fijos en el código (`z.enum` del servidor, tipo `ProductCategory`, `PRODUCT_CATEGORIES` y una lista propia en Toma de pedido). En la base, `productos.categoria` y `recetas.categoria` siempre fueron texto sin CHECK ni FK.
+
+**Decisiones**
+- Catálogo **global** (ambas empresas). El **código es estable** y es lo que guardan productos y recetas: renombrar solo cambia el nombre. Las nuevas reciben un código generado del nombre (sin tildes, `_`, máximo 20, con sufijo si se repite).
+- Sin borrado físico. **Desactivar** solo se permite sin productos que la usen. Un producto puede conservar una categoría ya desactivada, pero no se le puede asignar una inactiva.
+- Permisos:
+  - Leer: `products.sale_read`.
+  - Crear: `products.manage`.
+  - Renombrar, ordenar y desactivar: además, un usuario **sin restricción de empresa**, porque afecta a ambas (el servidor responde 403).
+- El mantenimiento requiere conexión. La lista queda en caché local para el POS sin red, con las cinco originales como respaldo.
+
+**Implementación**
+- Migración `0023_product_categories`: transaccional, solo `CREATE TABLE categorias_producto` e `INSERT`.
+  - Las cinco categorías en el orden de las pestañas (Platos de fondo, Entradas, Brasas, Bebidas, Postres).
+  - Cualquier otro código ya presente en productos o recetas.
+  - Modelo `ProductCategory` en Prisma y tabla en `db/modeladobase.dbml`.
+- Servidor:
+  - `product-category.service.ts` (crear, editar con `version`, ordenar, auditoría `ambas`, evento `productCategory:changed`).
+  - `assertActiveCategory` en altas y cambios de categoría de producto y ficha.
+  - Rutas `GET/POST /catalogs/product-categories`, `POST …/order` y `PATCH …/:code`, declaradas en `route-permissions` y `offline-actions`.
+- Frontend:
+  - `src/lib/productCategories.ts`: store con caché y recarga por tiempo real.
+  - Botón **Categorías** junto a «Nuevo producto» y `ProductCategoriesModal.tsx` (con `Dialog`, `Notice` y `Pill`; `Dialog` admite `size="lg"`).
+  - Las pestañas de Toma de pedido y los selectores de Productos y Recetas salen del catálogo.
+  - «Platos de Fondo» en el POS pasa a decir «Platos de fondo», como en Productos.
+- Los scripts SQL que usan `db push` (productos, pedidos, insumos y mesas) cargan las categorías con los INSERT de la propia migración (`server/scripts/seed-product-categories.mjs`).
+
+**Verificación**
+- Lint, 102 pruebas frontend y 108 del servidor (nuevas: código, validación y lista dinámica). Compilaciones del frontend y del servidor.
+- `test:products:sql`: 19 pruebas, 6 nuevas (catálogo inicial, alta, nombre duplicado, renombre sin tocar productos, bloqueo en uso, inactiva, orden y HTTP con 403 para Jefe con empresa asignada).
+- Pasaron también insumos, mesas y `test:orders:sql -- --roles`, que incluye las denegaciones de las nuevas rutas para Cajero y Mesero.
+- Ensayo de la migración sobre una base temporal en 0022 con datos:
+  - `migrate status` mostraba solo 0023 pendiente.
+  - `productos` tenía las mismas filas y el mismo checksum antes y después.
+  - Un código ajeno («Especiales») quedó registrado.
+  - El esquema de la tabla nueva coincide con Prisma; el diff restante son nombres de índices antiguos que ya diferían.
+- 0023 aplicada a la base de desarrollo `TaytaSabroso`: 23 migraciones y 5 categorías, sin tocar productos.
+- Recorrido con Playwright sobre una base aislada, en claro y oscuro, a 1366 y 390 px:
+  - Alta, bloqueo de desactivación en uso, renombre y orden.
+  - La categoría nueva aparece en el formulario y en las pestañas de Toma de pedido, filtrando sus productos.
+  - Sin errores de página.
+
+**Para el cliente:** guía `deploy/client/ACTUALIZACION-CATEGORIAS.md`. Mismo `actualizar-cliente.bat` y respaldo; después, `migrate status` debe mostrar 23 migraciones. Para volver atrás basta la imagen anterior, porque la versión previa ignora la tabla nueva. Sin commit ni push hasta que el usuario lo indique.
+
+## 2026-12-09 — Cliente actualizado a la primera versión (`18d17c0`)
+
+El usuario informó que la actualización en el equipo del cliente (`DESKTOP-P05RGN4`, `D:\SistemaWeb\taytaSabrosoApp`) terminó **con éxito**.
+
+**Estado previo (evidencia del usuario)**
+- Commit `7a76b9a` (porciones, 2026-11-17) en `main`, árbol limpio y al día con `origin/main`. La actualización por porciones sí se había instalado.
+- Imagen `tayta-sabroso:local` (`09377e16f4df`, de hace 2 semanas). App sana y Caddy publicando en `8443`.
+- `prisma migrate status`: 19 migraciones, al día. Solo faltaban **0020, 0021 y 0022**.
+
+**Incidencia durante la instalación**
+- La primera ejecución del `.bat` falló al construir la imagen. Dentro de Docker, `apt-get` recibió «Connection refused» de `deb.debian.org:80`; Docker Hub y `npm ci` (HTTPS) sí funcionaron.
+- Desde Windows, `curl.exe -I http://deb.debian.org/debian/` respondió 200, así que el fallo estaba en la red de Docker Desktop o fue un corte momentáneo.
+- El `.bat` se detuvo antes de detener servicios, sin cambios en base ni app. En un intento posterior la construcción pasó; la causa exacta no quedó registrada.
+- El transcript `D:\Respaldos\actualizacion-20261209.log` solo cubre el intento fallido. No se adjuntó la salida del intento exitoso.
+
+**Después de migrar**
+- Informe de mesas: `already_configured` antes y después, sin aplicar y sin conflictos, secuencia 36 y 43 mesas.
+  - Había 1 pedido activo, en la mesa 01 (ocupada), durante la ventana de mantenimiento.
+  - «Jardâ”œÂ¡n» en el JSON es un problema de codificación de la redirección `>` de PowerShell 5.1, no de los datos.
+- Consulta de DNI en «Adelanto a trabajador»: la app decía «no está configurada». El token respondió 200 desde Windows y el contenedor tiene salida a internet (`OK 200`), así que el contenedor arrancó sin `MIAPI_TOKEN`. Corrección indicada: agregarlo en `deploy\client\app.env` y recrear `app` con `up -d --force-recreate`. El token quedó escrito en la conversación: renovarlo.
+
+**Pendiente de evidencia:** `migrate status` posterior (22 al día), ID de la imagen `release-18d17c0…`, informe de stock negativo, resultado de la aceptación en terminales y confirmación de la consulta de DNI.
+
 ## 2026-12-09 — Preparación de la primera versión para el cliente
 
 Pedido del usuario: dejar lista una primera versión completa para actualizar hoy al cliente, que tiene una versión antigua y solo ha cargado productos, recetas e información general (empresas, cuentas bancarias, medios de pago). Decisiones del usuario: **facturación electrónica instalada pero apagada** (la base del cliente no debe enviar nunca a SUNAT beta para poder pasar a producción), **migrar la base actual** con respaldo previo, verificar la versión instalada en el equipo del cliente e integrar la rama en `main` con push.

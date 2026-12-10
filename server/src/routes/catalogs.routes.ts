@@ -15,6 +15,7 @@ import { recordClientOp, statusForError, type OpEntity } from '../lib/oplog.js';
 import type { Request } from 'express';
 import { createInsumoSchema, updateInsumoSchema } from '../services/insumo.service.js';
 import { createProductSchema, updateProductSchema } from '../services/product.service.js';
+import * as productCategories from '../services/product-category.service.js';
 import { TAYTA_PHYSICAL_PREFIXES } from '../lib/taytaTableLayout.js';
 
 const router = Router();
@@ -114,6 +115,54 @@ router.delete('/tables/:id', async (req, res, next) => {
     res.json(created);
   } catch (err) {
     op.fail(err);
+    next(err);
+  }
+});
+
+// ============ PRODUCT CATEGORIES (catálogo global) ============
+// Crear una categoría solo agrega una opción. Renombrar, ordenar o desactivar cambia
+// lo que ven ambas empresas: requiere un usuario sin restricción de empresa.
+function requireGlobalCatalogUser(req: Request) {
+  const user = req.auth!.user;
+  if (user.companyId || user.assignedCompanyId) {
+    throw new AppError('Solo un usuario con acceso a ambas empresas puede modificar categorías existentes.', 403, 'FORBIDDEN');
+  }
+}
+
+router.get('/product-categories', async (_req, res, next) => {
+  try {
+    res.json(await productCategories.listProductCategories());
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/product-categories', async (req, res, next) => {
+  try {
+    const body = productCategories.createProductCategorySchema.parse(req.body);
+    res.status(201).json(await productCategories.createProductCategory(body, operationActor(req)));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/product-categories/order', async (req, res, next) => {
+  try {
+    requireGlobalCatalogUser(req);
+    const body = productCategories.reorderProductCategoriesSchema.parse(req.body);
+    res.json(await productCategories.reorderProductCategories(body, operationActor(req)));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/product-categories/:code', async (req, res, next) => {
+  try {
+    requireGlobalCatalogUser(req);
+    const { code } = z.object({ code: z.string().min(1).max(20) }).parse(req.params);
+    const body = productCategories.updateProductCategorySchema.parse(req.body);
+    res.json(await productCategories.updateProductCategory(code, body, operationActor(req)));
+  } catch (err) {
     next(err);
   }
 });

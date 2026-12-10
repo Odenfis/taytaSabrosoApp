@@ -112,7 +112,18 @@ export interface Table {
   isDeleted?: boolean;
 }
 
-export type ProductCategory = 'platos' | 'entradas' | 'bebidas' | 'postres' | 'brasas';
+/** Código de categorias_producto (platos, entradas, …, o una categoría creada por el cliente). */
+export type ProductCategory = string;
+
+export interface ProductCategoryDef {
+  code: ProductCategory;
+  name: string;
+  order: number;
+  active: boolean;
+  version: number;
+  /** Productos no eliminados (ambas empresas) que usan la categoría; solo viene del servidor. */
+  productCount?: number;
+}
 
 export interface Product {
   id: string;

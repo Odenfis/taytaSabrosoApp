@@ -1,6 +1,7 @@
 // Crea una BD efímera: nunca ejecuta seeds ni db push sobre DATABASE_URL original.
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
+import { seedProductCategories } from './seed-product-categories.mjs';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 const source = process.env.DATABASE_URL;
@@ -22,6 +23,7 @@ try {
   created = true;
   console.log('Base aislada creada: ' + database);
   await run(['node_modules/prisma/build/index.js', 'db', 'push', '--skip-generate']);
+  await seedProductCategories(connection);
   await run(['--import', 'tsx', 'tests/products.sql.ts', ...(process.argv.includes('--browser') ? ['--browser'] : [])]);
 } finally {
   if (created) {

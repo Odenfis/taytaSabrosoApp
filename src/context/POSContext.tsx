@@ -137,6 +137,7 @@ import {
   INITIAL_PAYMENT_METHODS,
   INITIAL_PRINTERS,
 } from '../data/initialData';
+import { loadProductCategories } from '../lib/productCategories';
 
 interface POSContextType {
   currentUser: User | null;
@@ -631,6 +632,8 @@ export const POSProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const loadCatalogs = async (): Promise<void> => {
     const ownerGeneration = sessionGeneration.current;
     setIsCatalogsLoading(true);
+    // Catálogo global de categorías: sin bloquear la carga; si falla se conserva la caché.
+    if (can('products.sale_read')) void loadProductCategories();
     const results = await Promise.allSettled([
       permittedRead<TableDTO[]>('tables.read', '/catalogs/tables'),
       permittedRead<ProductDTO[]>('products.sale_read', '/catalogs/products'),

@@ -3,6 +3,7 @@ import { inventoryTransaction, requireActiveInsumos } from '../lib/inventory.js'
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { productFields, writeProduct, recipeRatio, notifyProduct, notifyLinkedRecipes } from './product.service.js';
+import { assertActiveCategory } from './product-category.service.js';
 export { createProduct, updateProduct } from './product.service.js';
 import { AppError, plain, toNum, round2 } from '../lib/utils.js';
 import { prisma } from '../lib/prisma.js';
@@ -187,6 +188,7 @@ async function resolveRecipeProduct(tx: Prisma.TransactionClient, data: {
     if (existing.isDeleted) throw new AppError('El producto vinculado fue retirado.', 409, 'PRODUCT_DELETED');
     return existing;
   }
+  await assertActiveCategory(tx, fields.category);
   // UUID estable del cliente: una ficha offline conserva el vínculo antes y después del replay.
   const id = data.productId && /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(data.productId) ? data.productId : randomUUID();
   return tx.product.create({ data: { id, companyId: data.companyId, ...fields,
@@ -216,7 +218,7 @@ export async function createRecipe(input: RecipeInput, actor?: OperationActor) {
       preparationNotes: input.preparationNotes,
       ingredients: { create: await ingredientData(tx, input.ingredients, input.companyId) },
     }, include: { ingredients: true } });
-    const updated = await writeProduct(tx, product.id, { name: recipe.productName, price: toNum(recipe.salePrice), category: recipe.category as 'platos' });
+    const updated = await writeProduct(tx, product.id, { name: recipe.productName, price: toNum(recipe.salePrice), category: recipe.category });
     await auditOperation(tx, actor, recipe.companyId, 'crear_receta', recipe.id);
     return { recipe: (await tx.recipe.findUnique({ where: { id: recipe.id }, include: { ingredients: true } }))!, product: updated };
   });
@@ -242,7 +244,7 @@ export async function updateRecipe(id: string, input: Partial<Omit<RecipeInput, 
       await tx.recipeIngredient.deleteMany({ where: { recipeId: id } });
       await tx.recipeIngredient.createMany({ data: (await ingredientData(tx, ingredients, prior.companyId)).map((i) => ({ ...i, recipeId: id })) });
     }
-    const synced = await writeProduct(tx, product.id, { name: updated.productName, price: toNum(updated.salePrice), category: updated.category as 'platos' });
+    const synced = await writeProduct(tx, product.id, { name: updated.productName, price: toNum(updated.salePrice), category: updated.category });
     let previousProduct = null;
     if (prior.productId && prior.productId !== product.id) previousProduct = await writeProduct(tx, prior.productId, {});
     await auditOperation(tx, actor, prior.companyId, 'actualizar_receta', id);

@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
+import { seedProductCategories } from './seed-product-categories.mjs';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 
@@ -21,6 +22,7 @@ try {
   await admin.$executeRawUnsafe('CREATE DATABASE [' + database + ']');
   created = true;
   await run(['node_modules/prisma/build/index.js', 'db', 'push', '--skip-generate']);
+  await seedProductCategories(env.DATABASE_URL);
   await run(['--import', 'tsx', 'tests/tayta-tables.sql.ts']);
 } finally {
   if (created) {

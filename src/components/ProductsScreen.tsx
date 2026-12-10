@@ -2,14 +2,16 @@ import { NumericInput } from './NumericInput';
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { usePOS } from '../context/POSContext';
 import type { CompanyId, Product, ProductCategory, PendingOp } from '../types';
-import { PRODUCT_CATEGORIES, type ProductDraft, productIdOf, uuid, validateProduct } from '../lib/productCatalog';
+import { type ProductDraft, productIdOf, uuid, validateProduct } from '../lib/productCatalog';
+import { categoryLabel, categoryOptions, defaultCategoryCode, useProductCategories } from '../lib/productCategories';
+import { ProductCategoriesModal } from './ProductCategoriesModal';
 import { apiClient } from '../lib/api';
 import { isBackdropClick, type BackdropPress } from '../lib/modalGesture';
 import { loadQueue } from '../lib/offlineQueue';
 import { mapProduct, type ProductDTO } from '../lib/catalogMapper';
 
 const inputStyle = 'w-full rounded-xl border border-edge-outline-2 bg-panel-12 px-3 py-2.5 text-sm text-ink-body outline-none focus:border-edge-brand disabled:opacity-60';
-const emptyDraft = (companyId: CompanyId): ProductDraft => ({ companyId, name: '', category: 'platos', price: 0, description: '', image: '', available: true });
+const emptyDraft = (companyId: CompanyId, category: string): ProductDraft => ({ companyId, name: '', category, price: 0, description: '', image: '', available: true });
 function ProductImage({ product }: { product: Pick<Product, 'name' | 'image'> }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [product.image]);
@@ -20,12 +22,16 @@ function ProductImage({ product }: { product: Pick<Product, 'name' | 'image'> })
 }
 
 export const ProductsScreen: React.FC = () => {
-  const { products, recipes, companies, activeCompanyId, productPendingOps, productIsSending,
+  const { products, recipes, companies, activeCompanyId, productPendingOps, productIsSending, currentUser,
     saveProduct, resolveProductConflict, offlineState, isCatalogsLoading, catalogTarget, setCatalogTarget, setCurrentScreen, setActiveCompanyId } = usePOS();
+  const categories = useProductCategories();
+  const [managingCategories, setManagingCategories] = useState(false);
+  const online = offlineState.isOnline && !offlineState.isSimulatedOffline;
+  const globalUser = !currentUser?.companyId && !currentUser?.assignedCompanyId;
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<ProductCategory | ''>('');
   const [availability, setAvailability] = useState('');
-  const [editing, setEditing] = useState<{ id: string; existing: boolean; version?: number; draft: ProductDraft } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; existing: boolean; version?: number; originalCategory?: string; draft: ProductDraft } | null>(null);
   const [discard, setDiscard] = useState(false);
   const initialForm = useRef('');
   const backdropPress = useRef<BackdropPress | null>(null);
@@ -67,8 +73,8 @@ export const ProductsScreen: React.FC = () => {
   const open = (product?: Product) => {
     const draft = product ? { companyId: product.companyId, name: product.name, category: product.category,
       price: product.price, image: product.image, description: product.description, available: product.available }
-      : emptyDraft(activeCompanyId === 'todas' ? (companies[0]?.id as CompanyId ?? 'el-tayta') : activeCompanyId);
-    setEditing({ id: product?.id ?? uuid(), existing: !!product, version: product?.version, draft });
+      : emptyDraft(activeCompanyId === 'todas' ? (companies[0]?.id as CompanyId ?? 'el-tayta') : activeCompanyId, defaultCategoryCode(categories));
+    setEditing({ id: product?.id ?? uuid(), existing: !!product, version: product?.version, originalCategory: product?.category, draft });
     initialForm.current = JSON.stringify([draft, product ? product.price.toFixed(2) : '']);
     setDiscard(false);
     setPrice(product ? product.price.toFixed(2) : ''); setError(product ? pendingById.get(product.id)?.error ?? '' : '');
@@ -93,7 +99,9 @@ export const ProductsScreen: React.FC = () => {
     if (!editing || saving || productIsSending(editing.id)) return;
     setError(''); setSaving(true);
     try {
-      const outcome = await saveProduct(validateProduct({ ...editing.draft, price: Number(price) }), editing.id, editing.version);
+      // Activas, más la que ya tenía el producto (puede conservar una categoría desactivada).
+      const allowed = categoryOptions(categories, editing.originalCategory).map((c) => c.code);
+      const outcome = await saveProduct(validateProduct({ ...editing.draft, price: Number(price) }, allowed), editing.id, editing.version);
       setNotice(outcome === 'saved' ? 'Producto guardado.' : 'Cambio guardado en este equipo. Pendiente de sincronización.');
       setEditing(null);
     } catch (err) { setError(err instanceof Error ? err.message : 'No se pudo guardar el producto.'); }
@@ -125,11 +133,14 @@ export const ProductsScreen: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h2 className="flex items-center gap-2 text-[22px] font-black tracking-tight text-ink-brand"><span className="material-symbols-outlined">restaurant_menu</span>Productos</h2>
           <p className="mt-1 text-[13px] text-ink-muted-3">Administra el menú y su disponibilidad.</p></div>
+        <div className="flex flex-wrap items-center gap-2">
+        <button id="btn-product-categories" type="button" onClick={() => setManagingCategories(true)} className="flex items-center gap-1.5 rounded-xl border border-edge-outline-2 bg-panel-12 px-4 py-2.5 text-[13px] font-bold text-ink-brand hover:bg-surface-brand-solid-8"><span className="material-symbols-outlined text-lg">category</span>Categorías</button>
         <button id="btn-new-product" onClick={() => open()} className="flex items-center gap-1.5 rounded-xl bg-surface-brand-solid px-4 py-2.5 text-[13px] font-bold text-ink-on-brand hover:bg-surface-brand-hover-bright"><span className="material-symbols-outlined text-lg">add</span>Nuevo producto</button>
+        </div>
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
         <input aria-label="Buscar productos" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar por nombre…" className={`${inputStyle} flex-1 min-w-[150px]`} />
-        <select aria-label="Categoría" value={category} onChange={(e) => setCategory(e.target.value as ProductCategory | '')} className={`${inputStyle} !w-auto`}><option value="">Todas las categorías</option>{Object.entries(PRODUCT_CATEGORIES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
+        <select aria-label="Categoría" value={category} onChange={(e) => setCategory(e.target.value as ProductCategory | '')} className={`${inputStyle} !w-auto`}><option value="">Todas las categorías</option>{categories.map((c) => <option key={c.code} value={c.code}>{c.name}{c.active ? '' : ' (inactiva)'}</option>)}</select>
         <select aria-label="Disponibilidad" value={availability} onChange={(e) => setAvailability(e.target.value)} className={`${inputStyle} !w-auto`}><option value="">Todos los estados</option><option value="true">Disponibles</option><option value="false">No disponibles</option></select>
       </div>
     </div>
@@ -145,7 +156,7 @@ export const ProductsScreen: React.FC = () => {
           return <tr key={product.id} data-product-id={product.id} className="bg-panel-21 hover:bg-panel-60">
             <td className="p-3"><div className="flex items-center gap-3"><ProductImage product={product} /><div><p className="font-semibold">{product.name}</p><p className={`mt-0.5 text-[11px] ${pending ? 'text-ink-warning-2' : 'text-ink-muted-10'}`}>{busy ? 'Sincronizando…' : pending?.conflict ? 'Cambio en conflicto' : pending?.error ? 'No se pudo guardar' : pending ? 'Pendiente de sincronización' : 'Guardado'}</p></div></div></td>
             {activeCompanyId === 'todas' && <td className="p-3 text-ink-muted-5">{companies.find((c) => c.id === product.companyId)?.tradeName ?? product.companyId}</td>}
-            <td className="p-3 text-ink-muted-5">{PRODUCT_CATEGORIES[product.category] ?? product.category}</td><td className="p-3 text-right tabular-nums">S/ {product.price.toFixed(2)}</td>
+            <td className="p-3 text-ink-muted-5">{categoryLabel(categories, product.category)}</td><td className="p-3 text-right tabular-nums">S/ {product.price.toFixed(2)}</td>
             <td className="p-3"><span className={`inline-flex rounded-full px-2 py-1 text-[11px] ${product.available ? 'bg-surface-success-strong-11 text-ink-success-2' : 'bg-panel-61 text-ink-muted-11'}`}>{product.available ? 'Disponible' : 'No disponible'}</span></td>
             <td className="p-3 text-[12px] text-ink-muted-11"><button onClick={() => openRecipes(product, hasRecipe)} className="text-ink-brand hover:underline text-left">{hasRecipe ? 'Ver ficha' : 'Crear ficha'}</button><span className="block text-[10px] text-ink-muted-10">{hasRecipe ? 'Con ficha' : 'Sin ficha'}</span></td><td className="p-3 text-right"><button disabled={busy || reviewLoading === product.id} onClick={() => pending?.conflict ? void openReview(product) : open(product)} className="rounded-lg px-3 py-2 font-semibold text-ink-brand hover:bg-surface-brand-solid-8 disabled:opacity-40">{pending?.conflict ? 'Revisar' : pending?.error ? 'Corregir' : 'Editar'}</button></td>
           </tr>;
@@ -163,7 +174,7 @@ export const ProductsScreen: React.FC = () => {
         {error && <p role="alert" className="mb-4 rounded-xl border border-edge-warning-10 bg-surface-warning-strong-2 p-3 text-sm text-ink-warning">{error}</p>}
         <fieldset disabled={saving} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <label className="text-xs text-ink-muted-2">Empresa<select value={editing.draft.companyId} disabled={editing.existing} onChange={(e) => update('companyId', e.target.value as CompanyId)} className={`${inputStyle} mt-1`}>{companies.map((c) => <option key={c.id} value={c.id}>{c.tradeName}</option>)}</select></label>
-          <label className="text-xs text-ink-muted-2">Categoría<select value={editing.draft.category} onChange={(e) => update('category', e.target.value as ProductCategory)} className={`${inputStyle} mt-1`}>{Object.entries(PRODUCT_CATEGORIES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+          <label className="text-xs text-ink-muted-2">Categoría<select value={editing.draft.category} onChange={(e) => update('category', e.target.value as ProductCategory)} className={`${inputStyle} mt-1`}>{categoryOptions(categories, editing.originalCategory).map((c) => <option key={c.code} value={c.code}>{c.name}{c.active ? '' : ' (inactiva)'}</option>)}</select></label>
           <label className="text-xs text-ink-muted-2 sm:col-span-2">Nombre<input autoFocus required maxLength={150} value={editing.draft.name} onChange={(e) => update('name', e.target.value)} className={`${inputStyle} mt-1`} /></label>
           <label className="text-xs text-ink-muted-2">Precio de venta con IGV incluido (S/)<NumericInput required type="number" inputMode="decimal" min="0.01" max="9999999999.99" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} className={`${inputStyle} mt-1`} /></label>
           <label className="flex items-center gap-2 self-center pt-3 text-sm text-ink-muted-2"><input type="checkbox" checked={editing.draft.available} onChange={(e) => update('available', e.target.checked)} className="accent-accent-brand" />Disponible para venta</label>
@@ -183,9 +194,10 @@ export const ProductsScreen: React.FC = () => {
         <button onClick={() => { setDiscard(false); setEditing(null); setError(''); }} className="rounded-xl bg-surface-brand-solid px-3 py-2 text-sm">Descartar</button></div>
       </div>
     </div>}
+    {managingCategories && <ProductCategoriesModal onClose={() => setManagingCategories(false)} canEditExisting={globalUser} online={online} />}
     {review && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-surface-scrim-2 p-4"><div role="dialog" aria-modal="true" aria-labelledby="review-title" className="w-full max-w-xl max-h-[90dvh] overflow-y-auto rounded-2xl border border-edge-outline-2 bg-panel-45 p-5">
       <h3 id="review-title" className="text-lg font-bold text-ink-brand">Revisar cambios</h3><p className="mt-2 text-sm text-ink-muted-3">Otra terminal modificó este producto. Elige qué versión conservar.</p>
-      <div className="mt-4 grid grid-cols-2 gap-3 text-sm">{[['Mis cambios', review.local], ['Servidor', review.server]].map(([title, value]) => { const p = value as Product; return <div key={String(title)} className="rounded-xl border border-edge-outline-3 p-3"><h4 className="mb-2 text-xs uppercase text-ink-muted-4">{String(title)}</h4><p className="font-semibold">{p.name}</p><p className="mt-1">S/ {p.price.toFixed(2)} · {PRODUCT_CATEGORIES[p.category]}</p><p className="mt-1 text-xs text-ink-muted-3">{p.available ? 'Disponible' : 'No disponible'}</p><p className="mt-2 text-xs break-words text-ink-muted">{p.description || 'Sin descripción'}</p><p className="mt-1 text-xs break-all text-ink-muted-4">{p.image || 'Sin imagen'}</p></div>; })}</div>
+      <div className="mt-4 grid grid-cols-2 gap-3 text-sm">{[['Mis cambios', review.local], ['Servidor', review.server]].map(([title, value]) => { const p = value as Product; return <div key={String(title)} className="rounded-xl border border-edge-outline-3 p-3"><h4 className="mb-2 text-xs uppercase text-ink-muted-4">{String(title)}</h4><p className="font-semibold">{p.name}</p><p className="mt-1">S/ {p.price.toFixed(2)} · {categoryLabel(categories, p.category)}</p><p className="mt-1 text-xs text-ink-muted-3">{p.available ? 'Disponible' : 'No disponible'}</p><p className="mt-2 text-xs break-words text-ink-muted">{p.description || 'Sin descripción'}</p><p className="mt-1 text-xs break-all text-ink-muted-4">{p.image || 'Sin imagen'}</p></div>; })}</div>
       {error && <p role="alert" className="mt-3 text-sm text-ink-warning">{error}</p>}
       <div className="mt-5 flex flex-wrap justify-end gap-2"><button disabled={saving} onClick={() => { setReview(null); setError(''); }} className="rounded-xl px-3 py-2 text-sm text-ink-muted-2">Volver</button><button disabled={saving} onClick={() => void resolve('server')} className="rounded-xl border border-edge-outline px-3 py-2 text-sm text-ink-muted-2">Conservar servidor</button><button disabled={saving} onClick={() => void resolve('local')} className="rounded-xl bg-surface-brand-solid px-3 py-2 text-sm font-bold text-ink-on-brand">Aplicar mis cambios</button></div>
     </div></div>}

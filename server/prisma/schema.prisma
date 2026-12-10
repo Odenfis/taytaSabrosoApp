@@ -248,7 +248,7 @@ model Product {
   name        String   @map("nombre") @db.NVarChar(150)
   description String   @map("descripcion") @db.NVarChar(500)
   price       Decimal  @map("precio") @db.Decimal(12, 2)
-  category    String   @map("categoria") @db.NVarChar(20) // platos | entradas | bebidas | postres | brasas
+  category    String   @map("categoria") @db.NVarChar(20) // código de categorias_producto (platos, entradas, …)
   image       String   @map("imagen") @db.NVarChar(1000)
   available   Boolean  @map("disponible") @default(true)
   hasRecipe   Boolean  @map("tiene_receta") @default(false)
@@ -264,6 +264,21 @@ model Product {
   @@index([companyId, category])
   @@index([companyId, available])
   @@map("productos")
+}
+
+// Catálogo global de categorías de productos (ambas empresas).
+// El código es estable: productos y recetas lo guardan como texto; renombrar solo cambia el nombre.
+model ProductCategory {
+  code      String   @id @map("codigo") @db.NVarChar(20)
+  name      String   @map("nombre") @db.NVarChar(60)
+  order     Int      @default(0) @map("orden")
+  active    Boolean  @default(true) @map("activo")
+  version   Int      @default(1)
+  createdAt DateTime @default(now()) @map("creado_en") @db.DateTime2
+  updatedAt DateTime @default(now()) @updatedAt @map("actualizado_en") @db.DateTime2
+
+  @@index([active, order], map: "categorias_producto_activo_orden_idx")
+  @@map("categorias_producto")
 }
 
 model Order {
@@ -586,7 +601,7 @@ model Recipe {
   companyId              String   @map("empresa_id") @db.NVarChar(36)
   productId              String?  @map("producto_id") @db.NVarChar(36)
   productName            String   @map("nombre_producto") @db.NVarChar(150)
-  category               String   @map("categoria") @db.NVarChar(20) // platos | entradas | bebidas | postres | brasas
+  category               String   @map("categoria") @db.NVarChar(20) // código de categorias_producto (copiado del producto)
   portions               Int      @map("porciones") @default(1)
   salePrice              Decimal  @map("precio_venta") @db.Decimal(12, 2)
   totalCost              Decimal  @map("costo_total") @db.Decimal(12, 2)

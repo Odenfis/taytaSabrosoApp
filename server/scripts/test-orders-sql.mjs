@@ -1,6 +1,7 @@
 // Usa exclusivamente una BD aleatoria; nunca aplica cambios a la BD de operación.
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
+import { seedProductCategories } from './seed-product-categories.mjs';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 const source = process.env.DATABASE_URL;
@@ -30,6 +31,7 @@ try {
   created = true;
   console.log('Base aislada creada: ' + database);
   await run(['node_modules/prisma/build/index.js', 'db', 'push', '--skip-generate']);
+  await seedProductCategories(env.DATABASE_URL);
   await run(['--import', 'tsx', 'tests/orders.sql.ts', ...(process.argv.includes('--browser') ? ['--browser'] : []), ...(process.argv.includes('--browser-recovery') ? ['--browser-recovery'] : []), ...(process.argv.includes('--roles') ? ['--roles'] : [])]);
 } finally {
   if (created) {

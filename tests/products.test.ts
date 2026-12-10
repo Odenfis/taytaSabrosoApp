@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import { stageProduct, overlayProducts, overlayRecipes, validateProduct, markProductIssue, type ProductDraft } from '../src/lib/productCatalog';
 import { loadQueue } from '../src/lib/offlineQueue';
+import { activeCategories, categoryLabel, categoryOptions, defaultCategoryCode, getProductCategories, setProductCategories } from '../src/lib/productCategories';
 import { matchingRecipe } from '../src/lib/recipeMatch';
 import { replayCall } from '../src/lib/replayQueue';
 import { storeAuthToken } from '../src/lib/api';
@@ -74,6 +75,39 @@ test('validación rechaza precio inválido, nombre vacío, URL inválida y exces
     assert.throws(() => validateProduct({ ...draft, ...invalid }));
   }
   assert.equal(validateProduct({ ...draft, name: ' Agua ' }).name, 'Agua');
+});
+
+test('validación de categoría usa la lista dinámica', () => {
+  assert.throws(() => validateProduct({ ...draft, category: '' }), /categoría/);
+  assert.equal(validateProduct({ ...draft, category: 'ceviches' }).category, 'ceviches');
+  assert.equal(validateProduct({ ...draft, category: 'ceviches' }, ['platos', 'ceviches']).category, 'ceviches');
+  assert.throws(() => validateProduct({ ...draft, category: 'ceviches' }, ['platos', 'bebidas']), /categoría/);
+});
+
+test('categorías: nombre visible, opciones del selector y valor por defecto', () => {
+  const list = [
+    { code: 'platos', name: 'Platos de fondo', order: 1, active: true, version: 1 },
+    { code: 'viejos', name: 'Viejos', order: 2, active: false, version: 2 },
+    { code: 'ceviches', name: 'Ceviches', order: 3, active: true, version: 1 },
+  ];
+  assert.equal(categoryLabel(list, 'ceviches'), 'Ceviches');
+  assert.equal(categoryLabel(list, 'desconocida'), 'desconocida');
+  assert.deepEqual(categoryOptions(list).map((c) => c.code), ['platos', 'ceviches']);
+  assert.deepEqual(categoryOptions(list, 'viejos').map((c) => c.code), ['platos', 'viejos', 'ceviches']);
+  assert.equal(defaultCategoryCode(list), 'platos');
+  assert.equal(defaultCategoryCode([]), 'platos');
+  assert.deepEqual(activeCategories(list).map((c) => c.code), ['platos', 'ceviches']);
+});
+
+test('categorías: la lista recibida se ordena y se guarda en caché local', () => {
+  setProductCategories([
+    { code: 'postres', name: 'Postres', order: 2, active: true, version: 1 },
+    { code: 'ceviches', name: 'Ceviches', order: 1, active: true, version: 1 },
+  ]);
+  assert.deepEqual(getProductCategories().map((c) => c.code), ['ceviches', 'postres']);
+  assert.deepEqual(JSON.parse(localStorage.getItem('pos:product-categories')!).map((c: { code: string }) => c.code), ['ceviches', 'postres']);
+  setProductCategories([]);
+  assert.equal(getProductCategories().length, 2);
 });
 
 test('recetas homónimas respetan vínculo, empresa y fallback único sin vínculo', () => {

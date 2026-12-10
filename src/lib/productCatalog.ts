@@ -1,9 +1,6 @@
 import type { Product, ProductCategory, PendingOp, Recipe } from '../types';
 import { loadQueue, saveQueue } from './offlineQueue';
 
-export const PRODUCT_CATEGORIES: Record<ProductCategory, string> = {
-  platos: 'Platos de fondo', entradas: 'Entradas', bebidas: 'Bebidas', postres: 'Postres', brasas: 'Brasas',
-};
 export type ProductDraft = Pick<Product, 'companyId' | 'name' | 'description' | 'price' | 'category' | 'image' | 'available'>;
 export const PRODUCT_QUEUE_EVENT = 'pos:product-queue';
 export const isProductOp = (op: PendingOp) => op.op === 'createProduct' || op.op === 'updateProduct';
@@ -20,11 +17,13 @@ export function uuid() {
   const h = Array.from(b, (v) => v.toString(16).padStart(2, '0')).join('');
   return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`;
 }
-export function validateProduct(draft: ProductDraft): ProductDraft {
+/** `allowedCategories`: códigos que se pueden asignar (activos, más la categoría que ya tenía el producto). */
+export function validateProduct(draft: ProductDraft, allowedCategories?: readonly string[]): ProductDraft {
   const d = { ...draft, name: draft.name.trim(), description: draft.description.trim(), image: draft.image.trim() };
   if (!['el-tayta', 'el-sabroso'].includes(d.companyId)) throw new Error('Seleccione una empresa.');
   if (!d.name || d.name.length > 150) throw new Error('Ingrese un nombre de hasta 150 caracteres.');
-  if (!Object.hasOwn(PRODUCT_CATEGORIES, d.category)) throw new Error('Seleccione una categoría válida.');
+  if (typeof d.category !== 'string' || !d.category.trim() || d.category.length > 20
+    || (allowedCategories && !allowedCategories.some((c) => c.toLowerCase() === d.category.toLowerCase()))) throw new Error('Seleccione una categoría válida.');
   if (!Number.isFinite(d.price) || d.price <= 0 || d.price > 9999999999.99 || Math.abs(d.price * 100 - Math.round(d.price * 100)) > 0.00001) throw new Error('Ingrese un precio mayor que cero, con hasta dos decimales.');
   if (d.description.length > 500) throw new Error('La descripción admite hasta 500 caracteres.');
   if (d.image.length > 1000) throw new Error('La URL de imagen admite hasta 1000 caracteres.');

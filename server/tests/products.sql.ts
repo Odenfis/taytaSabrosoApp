@@ -11,6 +11,7 @@ assert.ok(process.env.DATABASE_URL?.includes(';database=' + database));
 const { prisma } = await import('../src/lib/prisma.js');
 const { createProduct, updateProduct } = await import('../src/services/product.service.js');
 const { createRecipe, updateRecipe } = await import('../src/services/master.service.js');
+const categories = await import('../src/services/product-category.service.js');
 const { openOrderForTable, addItemToOrder, sendToKitchen, updateItemQuantity } = await import('../src/services/order.service.js');
 const { createApp } = await import('../src/app.js');
 const { initRealtime } = await import('../src/lib/realtime.js');
@@ -113,6 +114,57 @@ await check('crear desde ficha genera exactamente un producto; reintento conserv
   assert.equal(await prisma.product.count(), before + 1);
 });
 
+await check('catálogo de categorías: las cinco de siempre, en el orden del POS', async () => {
+  const list = await categories.listProductCategories();
+  assert.deepEqual(list.slice(0, 5).map((c) => c.code), ['platos', 'entradas', 'brasas', 'bebidas', 'postres']);
+  assert.equal(list.find((c) => c.code === 'platos')?.name, 'Platos de fondo');
+  assert.ok(list.every((c) => c.active));
+});
+let ceviches: Awaited<ReturnType<typeof categories.createProductCategory>>;
+await check('categoría nueva: código estable, nombre único y uso en productos y fichas', async () => {
+  ceviches = await categories.createProductCategory({ name: ' Ceviches ' });
+  assert.equal(ceviches.code, 'ceviches'); assert.equal(ceviches.name, 'Ceviches'); assert.ok(ceviches.order > 5);
+  await assert.rejects(categories.createProductCategory({ name: 'ceviches' }), (err: any) => err.code === 'CATEGORY_NAME_TAKEN');
+  await assert.rejects(createProduct({ ...draft, id: randomUUID(), category: 'inexistente' }), (err: any) => err.code === 'CATEGORY_NOT_FOUND');
+  const plate = await createProduct({ ...draft, id: randomUUID(), name: 'Ceviche clásico', category: 'ceviches' });
+  assert.equal(plate.category, 'ceviches');
+  const recipe = await createRecipe({ ...recipeData, id: randomUUID(), productId: randomUUID(), productName: 'Ceviche mixto', category: 'ceviches' });
+  assert.equal(recipe.category, 'ceviches');
+  assert.equal((await categories.listProductCategories()).find((c) => c.code === 'ceviches')?.productCount, 2);
+});
+await check('renombrar no toca productos; desactivar en uso se bloquea; versión protege cambios', async () => {
+  const before = await prisma.product.findMany({ where: { category: 'ceviches' }, select: { id: true, version: true, updatedAt: true } });
+  const renamed = await categories.updateProductCategory('ceviches', { name: 'Ceviches y tiraditos', expectedVersion: ceviches.version });
+  assert.equal(renamed.name, 'Ceviches y tiraditos'); assert.equal(renamed.code, 'ceviches');
+  assert.deepEqual(await prisma.product.findMany({ where: { category: 'ceviches' }, select: { id: true, version: true, updatedAt: true } }), before);
+  // Respuesta perdida: el mismo cambio con la versión anterior se reconoce sin error.
+  assert.equal((await categories.updateProductCategory('ceviches', { name: 'Ceviches y tiraditos', expectedVersion: ceviches.version })).version, renamed.version);
+  await assert.rejects(categories.updateProductCategory('ceviches', { name: 'Otro', expectedVersion: ceviches.version }), (err: any) => err.code === 'CATEGORY_VERSION_CONFLICT');
+  await assert.rejects(categories.updateProductCategory('ceviches', { active: false, expectedVersion: renamed.version }), (err: any) => err.code === 'CATEGORY_IN_USE' && /2 productos/.test(err.message));
+  await assert.rejects(categories.updateProductCategory('bebidas', { name: 'Ceviches y tiraditos', expectedVersion: 1 }), (err: any) => err.code === 'CATEGORY_NAME_TAKEN');
+});
+await check('categoría desactivada: sale del alta, los productos existentes la conservan', async () => {
+  const temp = await categories.createProductCategory({ name: 'Temporada' });
+  const off = await categories.updateProductCategory(temp.code, { active: false, expectedVersion: temp.version });
+  assert.equal(off.active, false);
+  await assert.rejects(createProduct({ ...draft, id: randomUUID(), category: temp.code }), (err: any) => err.code === 'CATEGORY_INACTIVE');
+  // Un producto que ya está en una categoría inactiva se puede editar sin cambiarla.
+  await prisma.productCategory.update({ where: { code: 'ceviches' }, data: { active: false } });
+  const plate = await prisma.product.findFirstOrThrow({ where: { name: 'Ceviche clásico' } });
+  const edited = await updateProduct(plate.id, { price: 25, expectedVersion: plate.version });
+  assert.equal(edited.category, 'ceviches'); assert.equal(Number(edited.price), 25);
+  await assert.rejects(updateProduct(plate.id, { category: temp.code, expectedVersion: edited.version }), (err: any) => err.code === 'CATEGORY_INACTIVE');
+  await prisma.productCategory.update({ where: { code: 'ceviches' }, data: { active: true } });
+  const again = await categories.updateProductCategory(temp.code, { active: true, expectedVersion: off.version });
+  assert.equal(again.active, true);
+});
+await check('ordenar categorías reescribe solo el orden', async () => {
+  const list = await categories.reorderProductCategories({ codes: ['ceviches', 'platos'] });
+  assert.deepEqual(list.slice(0, 3).map((c) => c.code), ['ceviches', 'platos', 'entradas']);
+  assert.deepEqual(list.map((c) => c.order), list.map((_, i) => i + 1));
+  await assert.rejects(categories.reorderProductCategories({ codes: ['no-existe'] }), (err: any) => err.code === 'CATEGORY_NOT_FOUND');
+});
+
 await prisma.user.create({ data: { id: 'test-user', name: 'Administrador prueba', pinHash: bcrypt.hashSync('9876', 4), role: 'Administrador', terminal: 'Pruebas', companyId: null } });
 await prisma.device.create({ data: { id: 'test-device', name: 'Pruebas', terminalCode: 'TERM-TEST' } });
 const token = signAccessToken({ sub: 'test-user', deviceId: 'test-device', role: 'Administrador', name: 'Administrador prueba' });
@@ -138,6 +190,26 @@ try {
     const deadline = Date.now() + 5000;
     while (await prisma.clientOp.count() < 2 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
     assert.ok(await prisma.clientOp.count() >= 2);
+  });
+  await check('HTTP categorías: lectura, alta y bloqueo de edición para usuario de una empresa', async () => {
+    const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
+    const list = await fetch(url + '/api/catalogs/product-categories', { headers });
+    assert.equal(list.status, 200); assert.ok((await list.json()).some((c: any) => c.code === 'ceviches'));
+    const created = await fetch(url + '/api/catalogs/product-categories', { method: 'POST', headers, body: JSON.stringify({ name: 'Piqueos' }) });
+    assert.equal(created.status, 201); const piqueos = await created.json(); assert.equal(piqueos.code, 'piqueos');
+    const renamed = await fetch(url + '/api/catalogs/product-categories/piqueos', { method: 'PATCH', headers, body: JSON.stringify({ name: 'Piqueos para compartir', expectedVersion: piqueos.version }) });
+    assert.equal(renamed.status, 200);
+    const order = await fetch(url + '/api/catalogs/product-categories/order', { method: 'POST', headers, body: JSON.stringify({ codes: ['platos'] }) });
+    assert.equal(order.status, 200);
+    await prisma.user.create({ data: { id: 'chef-user', name: 'Jefe Tayta', pinHash: bcrypt.hashSync('5432', 4), role: 'Jefe de restaurante', terminal: 'Pruebas', companyId: 'el-tayta' } });
+    const chefToken = signAccessToken({ sub: 'chef-user', deviceId: 'test-device', role: 'Jefe de restaurante', name: 'Jefe Tayta' });
+    await prisma.session.create({ data: { id: randomUUID(), userId: 'chef-user', deviceId: 'test-device', tokenHash: hashToken(chefToken), expiresAt: new Date(verifyAccessToken(chefToken).exp * 1000) } });
+    const chef = { Authorization: 'Bearer ' + chefToken, 'Content-Type': 'application/json' };
+    const chefCreate = await fetch(url + '/api/catalogs/product-categories', { method: 'POST', headers: chef, body: JSON.stringify({ name: 'Sopas' }) });
+    assert.equal(chefCreate.status, 201);
+    const chefRename = await fetch(url + '/api/catalogs/product-categories/sopas', { method: 'PATCH', headers: chef, body: JSON.stringify({ name: 'Sopas criollas', expectedVersion: 1 }) });
+    assert.equal(chefRename.status, 403);
+    assert.equal((await prisma.productCategory.findUniqueOrThrow({ where: { code: 'sopas' } })).name, 'Sopas');
   });
   console.log(passed + ' pruebas SQL aprobadas.');
   if (process.argv.includes('--browser')) {

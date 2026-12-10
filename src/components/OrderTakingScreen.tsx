@@ -4,6 +4,7 @@ import { usePOS } from '../context/POSContext';
 import { ProductCategory, Product, OrderItem } from '../types';
 import { ItemNotesModal } from './ItemNotesModal';
 import { igvRateLabel } from '../lib/orderTotals';
+import { activeCategories, useProductCategories } from '../lib/productCategories';
 
 export const OrderTakingScreen: React.FC = () => {
   const can = usePermission();
@@ -41,26 +42,26 @@ export const OrderTakingScreen: React.FC = () => {
     return orders[currentTable.currentOrderId] || null;
   }, [currentTable, orders]);
 
-  const categories: { id: ProductCategory | 'todos'; label: string }[] = [
-    { id: 'platos', label: 'Platos de Fondo' },
-    { id: 'entradas', label: 'Entradas' },
-    { id: 'brasas', label: 'Brasas' },
-    { id: 'bebidas', label: 'Bebidas' },
-    { id: 'postres', label: 'Postres' },
+  // Pestañas: categorías activas del catálogo global, en su orden, más «Todos».
+  const productCategories = useProductCategories();
+  const categories: { id: ProductCategory | 'todos'; label: string }[] = useMemo(() => [
+    ...activeCategories(productCategories).map((c) => ({ id: c.code, label: c.name })),
     { id: 'todos', label: 'Todos' },
-  ];
+  ], [productCategories]);
+  // Si la categoría elegida se desactiva desde otra terminal, se vuelve a «Todos».
+  const effectiveCategory = categories.some((c) => c.id === selectedCategory) ? selectedCategory : 'todos';
 
   // Filtered products
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
-      const matchCat = selectedCategory === 'todos' || p.category === selectedCategory;
+      const matchCat = effectiveCategory === 'todos' || p.category === effectiveCategory;
       const matchSearch =
         searchQuery === '' ||
         p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
         p.description.toLowerCase().includes(searchQuery.toLowerCase());
       return !p.isDeleted && p.companyId === currentTable?.companyId && matchCat && matchSearch;
     });
-  }, [products, selectedCategory, searchQuery, currentTable?.companyId]);
+  }, [products, effectiveCategory, searchQuery, currentTable?.companyId]);
 
   const orderItems = currentOrder?.items || [];
   const totalItemCount = orderItems.reduce((acc, item) => acc + item.quantity, 0);
@@ -123,7 +124,7 @@ export const OrderTakingScreen: React.FC = () => {
           {/* Category Chips Bar */}
           <div className="flex gap-2.5 p-3 md:p-4 overflow-x-auto hide-scrollbar shrink-0 bg-panel-36 sticky top-0 z-10 border-b border-edge-edge shadow-sm">
             {categories.map((cat) => {
-              const isActive = selectedCategory === cat.id;
+              const isActive = effectiveCategory === cat.id;
               return (
                 <button
                   key={cat.id}

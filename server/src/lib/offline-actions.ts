@@ -225,6 +225,19 @@ export const OFFLINE_ACTIONS: readonly OfflineAction[] = [
   action('catalogs.deleteProduct', 'catalogs', [
     { method: 'DELETE', path: '/products/:id', params: { id: 'payload.id' } },
   ]),
+  // Categorías de productos: catálogo global que la interfaz solo modifica con conexión.
+  // Se declaran para que toda escritura tenga una acción firmada explícita.
+  action('catalogs.createProductCategory', 'catalogs', [{
+    method: 'POST', path: '/product-categories', body: { name: 'payload.name' },
+  }]),
+  action('catalogs.reorderProductCategories', 'catalogs', [{
+    method: 'POST', path: '/product-categories/order', body: { codes: 'payload.codes' },
+  }]),
+  action('catalogs.updateProductCategory', 'catalogs', [{
+    method: 'PATCH', path: '/product-categories/:code',
+    body: { name: 'payload.name', active: 'payload.active', expectedVersion: 'payload.expectedVersion' },
+    params: { code: 'payload.code' },
+  }]),
   action('catalogs.createInsumo', 'catalogs', [{
     method: 'POST', path: '/insumos',
     body: {

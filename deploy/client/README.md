@@ -27,7 +27,7 @@ Registre el SHA de la imagen, el commit de Git y la fecha de entrega. El servici
 
 ## Actualización supervisada de una instalación existente
 
-Para esta entrega, siga la guía específica [Actualización a la primera versión completa](ACTUALIZACION-PRIMERA-VERSION.md).
+Para una instalación anterior a la primera versión completa, siga [Actualización a la primera versión completa](ACTUALIZACION-PRIMERA-VERSION.md). Desde esa versión (22 migraciones), la entrega de categorías administrables se instala con [Actualización: categorías de productos](ACTUALIZACION-CATEGORIAS.md) (migración `0023`, solo `CREATE` + `INSERT`).
 
 La entrega debe publicarse y validarse previamente con un commit completo. Utilice el commit final de entrega que incorpore esta guía, no una etiqueta móvil. En la máquina de preparación, confirme árbol limpio con `git status -sb`, registre `git rev-parse HEAD`, publique ese commit y confirme que la referencia remota lo contiene antes de la visita. Desde PowerShell ejecute `& "RUTA_AL_REPOSITORIO\deploy\client\actualizar-cliente.bat" "COMMIT_COMPLETO_VALIDADO"`. El archivo exige `main` limpia, descarga con `--ff-only` y se detiene si el commit no coincide. Construye la imagen con etiqueta `release-<commit>`; registre y conserve/exporte la imagen anterior antes de construir. El script no crea ni verifica por sí mismo el respaldo, ni ejecuta el inicializador.
 

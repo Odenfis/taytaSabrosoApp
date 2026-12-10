@@ -74,9 +74,9 @@ export function Meter({ pct, fill, label, className = 'h-2' }: { pct: number; fi
  * Diálogo del POS: fondo atenuado, X, Escape, foco atrapado y cierre con clic en el fondo.
  * `alert` usa role="alertdialog" para confirmaciones.
  */
-export function Dialog({ title, icon, tone = 'info', onClose, children, footer, alert = false, closeDisabled = false, labelId }: {
+export function Dialog({ title, icon, tone = 'info', onClose, children, footer, alert = false, closeDisabled = false, labelId, size = 'md' }: {
   title: string; icon?: string; tone?: Tone; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode;
-  alert?: boolean; closeDisabled?: boolean; labelId: string;
+  alert?: boolean; closeDisabled?: boolean; labelId: string; size?: 'md' | 'lg';
 }) {
   const ref = useDialogFocus();
   const press = useRef<BackdropPress | null>(null);
@@ -92,7 +92,7 @@ export function Dialog({ title, icon, tone = 'info', onClose, children, footer, 
       onPointerDown={event => { press.current = pointer(event); }}
       onPointerUp={event => { if (!closeDisabled && isBackdropClick(press.current, pointer(event))) onClose(); press.current = null; }}>
       <section ref={ref as React.RefObject<HTMLElement>} role={alert ? 'alertdialog' : 'dialog'} aria-modal="true" aria-labelledby={labelId}
-        className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-edge-outline bg-panel-15 text-ink-body shadow-ui-3 animate-in zoom-in-95 duration-150">
+        className={`flex max-h-[90vh] w-full ${size === 'lg' ? 'max-w-2xl' : 'max-w-md'} flex-col overflow-hidden rounded-2xl border border-edge-outline bg-panel-15 text-ink-body shadow-ui-3 animate-in zoom-in-95 duration-150`}>
         <header className="flex items-start gap-3 border-b border-edge-outline-2 px-5 py-4">
           {icon && <span aria-hidden="true" className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${TONES[tone]}`}><Icon name={icon} className="text-[20px]" /></span>}
           <h3 id={labelId} className="min-w-0 flex-1 self-center text-[16px] font-bold text-ink-body">{title}</h3>

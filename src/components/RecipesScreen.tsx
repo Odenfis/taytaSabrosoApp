@@ -2,7 +2,8 @@ import { NumericInput } from './NumericInput';
 import { insumoSelectable } from '../lib/insumoCatalog';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { usePOS } from '../context/POSContext';
-import { PRODUCT_CATEGORIES, uuid } from '../lib/productCatalog';
+import { uuid } from '../lib/productCatalog';
+import { categoryOptions, defaultCategoryCode, getProductCategories, useProductCategories } from '../lib/productCategories';
 import { Recipe, RecipeIngredient, CompanyId, Product, ProductCategory } from '../types';
 
 export const RecipesScreen: React.FC = () => {
@@ -21,7 +22,8 @@ export const RecipesScreen: React.FC = () => {
   const [ackDuplicate, setAckDuplicate] = useState(false);
   const newIds = useRef({ recipe: uuid(), product: uuid() });
   const [editingRecipeId, setEditingRecipeId] = useState<string | null>(null);
-  const [recipeCategory, setRecipeCategory] = useState<ProductCategory>('platos');
+  const productCategories = useProductCategories();
+  const [recipeCategory, setRecipeCategory] = useState<ProductCategory>(() => defaultCategoryCode(getProductCategories()));
   const [saveError, setSaveError] = useState('');
   const [savingRecipe, setSavingRecipe] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -87,7 +89,7 @@ export const RecipesScreen: React.FC = () => {
     setLinkedFilter(null);
     newIds.current = { recipe: uuid(), product: uuid() };
     setProductMode('existing'); setAllowRelink(false); setAckDuplicate(false);
-    setEditingRecipeId(null); setSaveError(''); setRecipeCategory('platos');
+    setEditingRecipeId(null); setSaveError(''); setRecipeCategory(defaultCategoryCode(productCategories));
     const comp = activeCompanyId === 'todas' ? 'el-tayta' : activeCompanyId;
     setTargetCompany(comp);
     setProductId('');
@@ -620,7 +622,7 @@ export const RecipesScreen: React.FC = () => {
 
               <label className="block text-xs text-ink-muted-2">Categoría del producto
                 <select value={recipeCategory} onChange={(e) => setRecipeCategory(e.target.value as ProductCategory)} className="mt-1 w-full bg-panel-12 border border-edge-outline-2 rounded-xl px-3 py-2 text-sm">
-                  {Object.entries(PRODUCT_CATEGORIES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                  {categoryOptions(productCategories, recipeCategory).map((c) => <option key={c.code} value={c.code}>{c.name}{c.active ? '' : ' (inactiva)'}</option>)}
                 </select>
               </label>
               {saveError && <p role="alert" className="text-sm text-ink-warning">{saveError}</p>}
