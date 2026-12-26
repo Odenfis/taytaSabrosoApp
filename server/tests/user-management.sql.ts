@@ -143,7 +143,11 @@ try {
   const [shiftA, shiftB] = await Promise.all([switchCompanyShift(shiftInput, actor), switchCompanyShift(shiftInput, actor)]);
   assert.deepEqual(shiftA, shiftB);
   assert.equal(await prisma.shiftRecord.count({ where: { companyId: 'tayta' } }), 1);
+  await assert.rejects(switchCompanyShift({ ...shiftInput, companyId: 'no-existe' }, actor), (e: any) => e.code === 'COMPANY_NOT_FOUND');
+  // La empresa debe existir para llegar al control del identificador repetido.
+  await prisma.company.create({ data: { id: 'otra-empresa', name: 'Otra', tradeName: 'Otra', ruc: '20222222222', specialty: '', themeColor: '', accentColor: '', badgeText: '', address: '' } });
   await assert.rejects(switchCompanyShift({ ...shiftInput, companyId: 'otra-empresa' }, actor), (e: any) => e.code === 'SHIFT_ID_CONFLICT');
+  assert.equal(await prisma.shiftRecord.count({ where: { companyId: 'otra-empresa' } }), 0);
   await assert.rejects(switchCompanyShift({ ...shiftInput, targetShift: 'Día', clientOpId: 'shift-rollback-test' }, invalidActor));
   assert.equal(await prisma.shiftRecord.count({ where: { companyId: 'tayta' } }), 1);
   assert.equal((await prisma.companyShift.findUniqueOrThrow({ where: { companyId: 'tayta' } })).currentShift, 'Noche');

@@ -4,7 +4,7 @@ Reúne los dos cambios de abajo. Guía: `deploy/client/ACTUALIZACION-UNIDADES.md
 
 - El `Dockerfile` copia uno por uno los archivos compartidos entre servidor y cliente; faltaba `unit-correction.ts` y la construcción habría fallado en el equipo del cliente. Si se comparte otro archivo de `server/src/lib` con `src/`, hay que añadirlo allí.
 - Validación de la entrega: imagen Docker construida (23 migraciones y pantalla nueva dentro), suites SQL de pedidos con recorrido de roles en Chrome, productos y transformaciones.
-- `test:users:sql` falla en `user-management.sql.ts:146`, igual que en `432ac71`: espera `SHIFT_ID_CONFLICT` y recibe `COMPANY_NOT_FOUND` (la operación se rechaza igual). Lo que sigue a esa línea no se ejecutó. Falta actualizar la prueba.
+- `test:users:sql` fallaba desde antes (también en `432ac71`): usaba una empresa que no existía en la base temporal y el cierre de turno la rechazaba antes de comprobar el identificador repetido. Corregida solo la prueba, después de la entrega `16ca873`: cubre ambos casos y la suite pasa completa. Publicar este cambio **después** de actualizar al cliente, porque el `.bat` exige que `main` coincida con el hash entregado.
 - **Pendiente:** ejecutar `actualizar-cliente.bat` en el cliente y seguir la aceptación de la guía.
 
 ## 2026-12-26 — Platos repetidos después de enviar a cocina
