@@ -409,6 +409,7 @@ router.post('/kardex/adjustments', async (req, res, next) => {
         insumoId: z.string().min(1),
         quantity: z.number().finite(),
         type: z.enum(['AJUSTE_MERMA', 'ENTRADA_COMPRA']),
+        unit: z.string().max(10).optional(),
         reason: z.string().min(1),
         companyId: z.string().optional(),
         clientOpId: z.string().optional(),

@@ -71,6 +71,8 @@ export const ROUTE_PERMISSIONS: readonly RoutePermission[] = [
   route('catalogs', 'POST', '/insumos', 'inventory.manage'),
   route('catalogs', 'PATCH', '/insumos/:id', 'inventory.manage'),
   route('catalogs', 'DELETE', '/insumos/:id', 'inventory.manage'),
+  route('catalogs', 'GET', '/insumos/:id/unit-correction', 'inventory.correct_unit'),
+  route('catalogs', 'POST', '/insumos/:id/unit-correction', 'inventory.correct_unit'),
   route('catalogs', 'GET', '/recipes', 'recipes.manage'),
   route('catalogs', 'POST', '/recipes', 'recipes.manage'),
   route('catalogs', 'PATCH', '/recipes/:id', 'recipes.manage'),

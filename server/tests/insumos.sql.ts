@@ -129,6 +129,84 @@ await check('devolución histórica puede reponer una referencia conservada dada
   const restored = await prisma.insumo.findUniqueOrThrow({ where: { id: row.id } }); assert.equal(restored.isDeleted, true); assert.equal(Number(restored.currentStock), 1);
   assert.equal(await prisma.kardexMovement.count({ where: { insumoId: row.id, type: 'ENTRADA_DEVOLUCION_VENTA_POS' } }), 1);
 });
+// ---- Corrección de unidad ----
+const lomoRecipe = async (insumo: any, quantity: number, cost: number, extra = 0, company = companyId) => master.createRecipe({ ...recipeInput(insumo), companyId: company, salePrice: 20,
+  totalCost: Math.round((quantity * cost + extra) * 100) / 100, ingredients: [{ insumoId: insumo.id, insumoName: insumo.name, quantity, unit: insumo.unit, costPerUnit: cost, subtotalCost: Math.round(quantity * cost * 100) / 100 }] });
+const correction = async (insumoId: string, extra: any = {}, factor = 1000) => {
+  const ctx: any = await insumos.getUnitCorrection(insumoId);
+  return { id: id(), expectedVersion: ctx.insumo.version, unit: 'g' as const, reason: 'Se registró en kg', currentStock: ctx.insumo.currentStock * factor, minStock: ctx.insumo.minStock * factor,
+    costPerUnit: ctx.insumo.costPerUnit / factor, physicalCount: false, ingredients: ctx.recipes.flatMap((r: any) => r.ingredients.map((i: any) => ({ id: i.id, quantity: i.quantity * factor }))), ...extra };
+};
+const code = (value: string) => (e: any) => e.code === value;
+await check('corrección kg→g: insumo, ficha y Kardex juntos; historial intacto; reintento no duplica', async () => {
+  const row = await make({ costPerUnit: 28 }); await createPurchase({ companyId, invoiceNumber: id(), supplierName: 'P', supplierRuc: '20111111111', total: 99.12, paymentStatus: 'Crédito 15 días', clientOpId: id(), items: [{ insumoId: row.id, insumoName: row.name, unit: 'kg', quantity: 3, unitCost: 28, totalCost: 84 }] });
+  const recipe = await lomoRecipe(row, 0.2, 28, 3);
+  const history = await prisma.kardexMovement.findMany({ where: { insumoId: row.id } }); const bought = await prisma.purchaseItem.findMany({ where: { insumoId: row.id } });
+  const body = await correction(row.id); const done: any = await insumos.correctInsumoUnit(row.id, body);
+  assert.deepEqual([done.unit, done.currentStock, done.minStock, done.costPerUnit], ['g', 3000, 5000, 0.028]);
+  const after = await prisma.recipe.findUniqueOrThrow({ where: { id: recipe.id }, include: { ingredients: true } });
+  assert.deepEqual([after.ingredients[0].unit, Number(after.ingredients[0].quantity), Number(after.ingredients[0].costPerUnit), Number(after.ingredients[0].subtotalCost), Number(after.totalCost), Number(after.theoreticalFoodCostPct)], ['g', 200, 0.028, 5.6, 8.6, 43]);
+  const moves = await prisma.kardexMovement.findMany({ where: { insumoId: row.id, type: 'CORRECCION_UNIDAD' }, orderBy: { timestamp: 'asc' } });
+  assert.deepEqual(moves.map((m) => [Number(m.quantity), m.unit, Number(m.stockBefore), Number(m.stockAfter), Number(m.totalCost)]), [[-3, 'kg', 3, 0, 84], [3000, 'g', 0, 3000, 84]]);
+  assert.deepEqual(await prisma.kardexMovement.findMany({ where: { insumoId: row.id, type: { not: 'CORRECCION_UNIDAD' } } }), history); assert.deepEqual(await prisma.purchaseItem.findMany({ where: { insumoId: row.id } }), bought);
+  assert.equal((await insumos.correctInsumoUnit(row.id, body) as any).version, done.version); assert.equal(await prisma.kardexMovement.count({ where: { insumoId: row.id, type: 'CORRECCION_UNIDAD' } }), 2);
+  await assert.rejects(insumos.correctInsumoUnit(row.id, { ...body, id: id() }), code('INSUMO_VERSION_CONFLICT'));
+});
+await check('corrección solo de etiqueta conserva números; bot→ml usa la equivalencia indicada', async () => {
+  const row = await make({ currentStock: 200, costPerUnit: 0.028 }); const recipe = await lomoRecipe(row, 150, 0.028);
+  await insumos.correctInsumoUnit(row.id, await correction(row.id, {}, 1)); const line = await prisma.recipeIngredient.findFirstOrThrow({ where: { recipeId: recipe.id } });
+  assert.deepEqual([line.unit, Number(line.quantity), Number(line.subtotalCost)], ['g', 150, 4.2]);
+  const bottle = await make({ unit: 'bot', currentStock: 2, costPerUnit: 30 }); const drink = await lomoRecipe(bottle, 0.1, 30);
+  const done: any = await insumos.correctInsumoUnit(bottle.id, await correction(bottle.id, { unit: 'ml' }, 750)); assert.deepEqual([done.unit, done.currentStock, done.costPerUnit], ['ml', 1500, 0.04]);
+  assert.equal(Number((await prisma.recipeIngredient.findFirstOrThrow({ where: { recipeId: drink.id } })).quantity), 75);
+});
+await check('con ventas exige conteo; venta y devolución posteriores usan la unidad nueva con cuatro decimales', async () => {
+  await prisma.table.create({ data: { id: 'test-table-2', companyId, number: '02', capacity: 4, zone: 'Salón Principal' } });
+  const row = await make({ currentStock: 3, costPerUnit: 28 }); const recipe = await lomoRecipe(row, 0.2, 28);
+  const order = await orders.openOrderForTable('test-table-2', { clientOpId: id() }); await orders.addItemToOrder(order.id, { productId: recipe.productId! }); await orders.sendToKitchen(order.id);
+  assert.equal((await insumos.getUnitCorrection(row.id)).sold, true);
+  await assert.rejects(insumos.correctInsumoUnit(row.id, await correction(row.id)), code('INSUMO_COUNT_REQUIRED'));
+  await insumos.correctInsumoUnit(row.id, await correction(row.id, { physicalCount: true, currentStock: 2750.5 }));
+  const stock = async () => Number((await prisma.insumo.findUniqueOrThrow({ where: { id: row.id } })).currentStock);
+  const second = await orders.addItemToOrder(order.id, { productId: recipe.productId!, notes: 'aparte' }); await orders.sendToKitchen(order.id); assert.equal(await stock(), 2550.5);
+  const sale = await prisma.kardexMovement.findFirstOrThrow({ where: { insumoId: row.id, type: 'SALIDA_VENTA_POS', unit: 'g' } }); assert.equal(Number(sale.totalCost), 5.6);
+  await orders.removeItemFromOrder(order.id, second.items.find((i: any) => i.notes === 'aparte')!.id); assert.equal(await stock(), 2750.5);
+});
+await check('g→kg conserva 0.005 al volver a guardar la ficha y al vender', async () => {
+  await prisma.table.create({ data: { id: 'test-table-3', companyId, number: '03', capacity: 4, zone: 'Salón Principal' } });
+  const row = await make({ unit: 'g', currentStock: 1000, costPerUnit: 0.03 }); const recipe = await lomoRecipe(row, 5, 0.03);
+  await insumos.correctInsumoUnit(row.id, await correction(row.id, { unit: 'kg' }, 0.001));
+  const line = await prisma.recipeIngredient.findFirstOrThrow({ where: { recipeId: recipe.id } });
+  await master.updateRecipe(recipe.id, { ingredients: [{ insumoId: row.id, insumoName: row.name, quantity: Number(line.quantity), unit: 'kg', costPerUnit: 30, subtotalCost: 0.15 }] });
+  const order = await orders.openOrderForTable('test-table-3', { clientOpId: id() }); await orders.addItemToOrder(order.id, { productId: recipe.productId! }); await orders.sendToKitchen(order.id);
+  assert.equal(Number((await prisma.insumo.findUniqueOrThrow({ where: { id: row.id } })).currentStock), 0.995);
+});
+await check('insumo compartido corrige fichas de ambas empresas y solo con administrador global', async () => {
+  const row = await make({ companyId: null, currentStock: 1, costPerUnit: 28 }); const a = await lomoRecipe(row, 0.1, 28); const b = await lomoRecipe(row, 0.3, 28, 0, 'el-sabroso');
+  const body = await correction(row.id); assert.equal(body.ingredients.length, 2);
+  await assert.rejects(insumos.getUnitCorrection(row.id, companyId), code('INSUMO_SHARED_ADMIN')); await assert.rejects(insumos.correctInsumoUnit(row.id, body, companyId), code('INSUMO_SHARED_ADMIN'));
+  const foreign = await make({ companyId: 'el-sabroso' }); await assert.rejects(insumos.getUnitCorrection(foreign.id, companyId), code('INSUMO_COMPANY_MISMATCH'));
+  await insumos.correctInsumoUnit(row.id, body);
+  assert.equal(await prisma.recipeIngredient.count({ where: { recipeId: { in: [a.id, b.id] }, unit: 'g' } }), 2);
+});
+await check('un fallo a mitad no deja cambios parciales; ficha modificada, simultaneidad y Transformaciones', async () => {
+  const row = await make({ currentStock: 1, costPerUnit: 28 }); await lomoRecipe(row, 0.1, 28); const second = await lomoRecipe(row, 0.2, 28);
+  const snapshot = async () => ({ insumo: await prisma.insumo.findUnique({ where: { id: row.id } }), lines: await prisma.recipeIngredient.findMany({ where: { insumoId: row.id }, orderBy: { id: 'asc' } }), kardex: await prisma.kardexMovement.count({ where: { insumoId: row.id } }) });
+  const before = await snapshot(); const good = await correction(row.id); const bad = structuredClone(good); bad.ingredients.at(-1).quantity = 99000000;
+  await assert.rejects(insumos.correctInsumoUnit(row.id, bad), code('INVALID_FOOD_COST'));
+  // Fallo después de todas las escrituras: la auditoría rechaza un usuario imposible de guardar.
+  await assert.rejects(insumos.correctInsumoUnit(row.id, good, null, { userId: 'x'.repeat(80), deviceId: 'test' })); assert.deepEqual(await snapshot(), before);
+  await master.updateRecipe(second.id, { ingredients: [{ insumoId: row.id, insumoName: row.name, quantity: 0.25, unit: 'kg', costPerUnit: 28, subtotalCost: 7 }] });
+  await assert.rejects(insumos.correctInsumoUnit(row.id, good), code('INSUMO_RECIPES_CHANGED'));
+  const template = await prisma.transformationTemplate.create({ data: { id: id(), companyId, name: 'Despiece', sourceId: row.id, definition: '{}' } }); const next = await correction(row.id);
+  await assert.rejects(insumos.correctInsumoUnit(row.id, next), code('INSUMO_IN_TRANSFORMATIONS')); await prisma.transformationTemplate.update({ where: { id: template.id }, data: { active: false } });
+  const race = await Promise.allSettled([insumos.correctInsumoUnit(row.id, next), insumos.correctInsumoUnit(row.id, { ...next, id: id() })]); assert.equal(race.filter((r) => r.status === 'fulfilled').length, 1);
+});
+await check('ajuste preparado con la unidad anterior se rechaza sin descontar', async () => {
+  const row = await make({ currentStock: 2 }); await insumos.correctInsumoUnit(row.id, await correction(row.id)); const adjust = (extra: any, actor?: any) => addKardexAdjustment({ insumoId: row.id, companyId, quantity: 1, type: 'AJUSTE_MERMA', reason: 'Pendiente', clientOpId: id(), ...extra }, actor);
+  await assert.rejects(adjust({ unit: 'kg' }), code('INSUMO_UNIT_MISMATCH')); await assert.rejects(adjust({}, { userId: 'u', deviceId: 'd', offline: {} }), code('INSUMO_UNIT_MISMATCH'));
+  assert.equal(Number((await prisma.insumo.findUniqueOrThrow({ where: { id: row.id } })).currentStock), 2000); await adjust({ unit: 'g' });
+});
 await prisma.user.create({ data: { id: 'test-user', name: 'Administrador prueba', pinHash: bcrypt.hashSync('9876', 4), role: 'Administrador', terminal: 'Pruebas', companyId: null } });
 await prisma.device.create({ data: { id: 'test-device', name: 'Pruebas', terminalCode: 'TERM-TEST' } });
 const token = signAccessToken({ sub: 'test-user', deviceId: 'test-device', role: 'Administrador', name: 'Administrador prueba' });
@@ -156,6 +234,16 @@ try {
     const events = listen('update'); const changed = await fetch(`${url}/api/catalogs/insumos/${row.id}`, { method: 'PATCH', headers, body: JSON.stringify({ minStock: 0, name: 'Revisado por terminal A', expectedVersion: row.version }) }); assert.equal(changed.status, 200); const updated = await changed.json(); await events;
     const all = await fetch(url + '/api/catalogs/insumos', { headers }); const exact = (await all.json()).find((i: any) => i.id === row.id); assert.equal(exact.code, row.code); assert.equal(exact.minStock, 0); assert.equal(exact.version, updated.version);
     const removed = listen('delete'); const deletion = await fetch(`${url}/api/catalogs/insumos/${row.id}?expectedVersion=${updated.version}`, { method: 'DELETE', headers }); assert.equal(deletion.status, 200); assert.equal((await deletion.json()).isDeleted, true); await removed;
+  });
+  await check('HTTP: corrección solo para Administrador', async () => {
+    const row = await make({ currentStock: 1 }); const endpoint = `${url}/api/catalogs/insumos/${row.id}/unit-correction`; const body = JSON.stringify(await correction(row.id));
+    await prisma.user.create({ data: { id: 'test-chief', name: 'Jefe prueba', pinHash: bcrypt.hashSync('5432', 4), role: 'Jefe de restaurante', terminal: 'Pruebas', companyId } });
+    const chief = signAccessToken({ sub: 'test-chief', deviceId: 'test-device', role: 'Jefe de restaurante', name: 'Jefe prueba' });
+    await prisma.session.create({ data: { id: id(), userId: 'test-chief', deviceId: 'test-device', tokenHash: hashToken(chief), expiresAt: new Date(verifyAccessToken(chief).exp * 1000) } });
+    const chiefHeaders = { ...headers, Authorization: 'Bearer ' + chief };
+    assert.equal((await fetch(endpoint, { headers: chiefHeaders })).status, 403); assert.equal((await fetch(endpoint, { method: 'POST', headers: chiefHeaders, body })).status, 403);
+    assert.equal((await fetch(endpoint, { headers })).status, 200); const ok = await fetch(endpoint, { method: 'POST', headers, body }); assert.equal(ok.status, 200); assert.equal((await ok.json()).unit, 'g');
+    assert.equal(await prisma.operationAudit.count({ where: { entityId: row.id, action: 'corregir_unidad_insumo', actorUserId: 'test-user' } }), 1);
   });
   console.log(passed + ' escenarios SQL/API/realtime de insumos aprobados.');
   if (process.argv.includes('--browser-auto')) {
@@ -228,6 +316,41 @@ try {
       await page.getByRole('dialog',{name:'Eliminar insumo'}).waitFor({state:'hidden'});
       assert.equal((await prisma.insumo.findUniqueOrThrow({where:{id:row.id}})).isDeleted,true);
       console.log('PASS Chrome: alta inmediata firmada, edición y baja confirmadas en SQL.');
+      // Corrección de unidad desde la pantalla, con ventas previas.
+      const lomo = await make({ name: 'Lomo mal medido', currentStock: 3, costPerUnit: 28 }); const plato = await lomoRecipe(lomo, 0.2, 28);
+      await prisma.kardexMovement.create({ data: { id: id(), companyId, timestamp: new Date(), date: 'Hoy', time: '10:00', insumoId: lomo.id, insumoName: lomo.name, type: 'SALIDA_VENTA_POS', referenceDoc: 'Prueba', quantity: -0.2, unit: 'kg', unitCost: 28, totalCost: 5.6, stockBefore: 3.2, stockAfter: 3, clientOpId: id() } });
+      await page.reload();await page.locator('#btn-logout').waitFor();await page.getByRole('button',{name:/Kardex/}).first().click();
+      await page.getByRole('button',{name:'Tayta',exact:true}).first().click();await page.getByRole('button',{name:'Acciones de Lomo mal medido'}).scrollIntoViewIfNeeded();await page.waitForTimeout(800);
+      await page.getByRole('button',{name:'Acciones de Lomo mal medido'}).click();await page.getByRole('menuitem',{name:'Editar insumo'}).click();
+      await page.getByRole('button',{name:/Corregir unidad/}).click();
+      const fix=page.getByRole('dialog',{name:'Corregir unidad'});await fix.getByLabel(/Unidad correcta/).selectOption('g');await fix.getByLabel('Motivo').fill('Se registró en kg y era en g');
+      for(const n of [0,1,2])await fix.getByText('Hay que convertirlos').nth(n).click();
+      const confirm=fix.getByRole('button',{name:'Confirmar corrección'});assert.ok(await confirm.isDisabled(),'sin conteo no se confirma');
+      assert.equal(await fix.getByLabel('Cantidad en '+plato.productName).inputValue(),'200');await page.waitForTimeout(500);assert.equal(await fix.getByLabel(/^Costo \(/).inputValue(),'0.028');
+      await fix.getByLabel(/Conteo físico/).fill('2750');assert.ok(await confirm.isEnabled());
+      for(const theme of ['light','dark'])for(const width of [390,1366]){await page.evaluate(t=>document.documentElement.setAttribute('data-theme',t),theme);await page.setViewportSize({width,height:900});await page.waitForTimeout(400);assert.ok(await fix.evaluate(el=>el.scrollWidth<=el.clientWidth));await page.screenshot({path:`${process.env.SHOTS??'/tmp'}/unidad-${theme}-${width}.png`});}
+      await confirm.click();await fix.waitFor({state:'hidden'});await page.getByText('2750 g',{exact:true}).waitFor();
+      const fixed=await prisma.insumo.findUniqueOrThrow({where:{id:lomo.id}});assert.deepEqual([fixed.unit,Number(fixed.currentStock),Number(fixed.costPerUnit)],['g',2750,0.028]);
+      await page.getByRole('button',{name:/Movimientos Kardex/}).click();assert.ok(await page.getByText('Corrección de unidad kg → g').count()>=2);
+      console.log('PASS Chrome: corrección de unidad con conteo físico obligatorio.');
+      // Repetir un plato ya enviado: menú y «+» abren una línea por enviar que sí descuenta.
+      const mesa=await prisma.table.create({data:{id:'mesa-repetida',companyId,number:'77',capacity:4,zone:'Salón Principal'}});
+      const grams=async()=>Number((await prisma.insumo.findUniqueOrThrow({where:{id:lomo.id}})).currentStock);
+      const until=async(ok:()=>Promise<boolean>,what:string)=>{for(let n=0;n<60;n++){if(await ok())return;await new Promise(r=>setTimeout(r,100));}assert.fail(`${what} (quedó ${await comanda()})`);};
+      const comanda=async()=>(await prisma.orderItem.findMany({where:{order:{tableId:mesa.id}}})).map(i=>`${i.status}:${Number(i.quantity)}`).sort().join();
+      await page.reload();await page.locator('#btn-logout').waitFor();await page.getByRole('button',{name:/Mesas/}).first().click();
+      await page.locator('#table-card-mesa-repetida').click();
+      const dish=page.locator(`#prod-card-${plato.productId}`),send=page.locator('#btn-send-to-kitchen');
+      await dish.click();await until(async()=>await comanda()==='agregado:1','primer plato');await page.waitForTimeout(500);
+      await send.click();await until(async()=>await grams()===2550,'primer envío');await page.waitForTimeout(500);
+      await dish.click();await until(async()=>await comanda()==='agregado:1,en_cocina:1','plato repetido desde el menú');
+      const plus=page.getByTitle('Aumentar');assert.equal(await plus.count(),2);
+      // Pulsaciones seguidas, sin esperar respuesta: la línea nueva ya tiene su identificador definitivo.
+      await plus.first().click();await plus.last().click();await page.getByTitle('Disminuir').last().click();
+      await until(async()=>await comanda()==='agregado:2,en_cocina:1','botones + y −');await page.waitForTimeout(500);
+      assert.equal(await page.getByText('En cocina',{exact:true}).count(),1);await page.screenshot({path:`${process.env.SHOTS??'/tmp'}/plato-repetido.png`});
+      await send.click();await until(async()=>await grams()===2150,'segundo envío descuenta dos platos');assert.equal(await comanda(),'en_cocina:1,en_cocina:2');
+      console.log('PASS Chrome: plato repetido descuenta sus insumos.');
     } catch(e) {const page=browser.contexts()[0]?.pages()[0];if(page){console.log(await page.locator('body').innerText());await page.screenshot({path:'/tmp/tayta-insumo-ui-failure.png'});}throw e;} finally { await browser.close(); }
   }
   if (process.argv.includes('--browser')) {

@@ -436,6 +436,7 @@ export interface Purchase {
 
 // Kardex (Movimientos físicos y valorados)
 export type KardexMovementType =
+  | 'CORRECCION_UNIDAD'
   | 'TRANSFORMACION_SALIDA'
   | 'TRANSFORMACION_ENTRADA'
   | 'ENTRADA_COMPRA'

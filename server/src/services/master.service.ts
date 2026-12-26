@@ -1,4 +1,4 @@
-const roundPortion=(n:number)=>Math.round((n+Number.EPSILON)*10000)/10000;
+import { round4 } from '../lib/unit-correction.js';
 import { inventoryTransaction, requireActiveInsumos } from '../lib/inventory.js';
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
@@ -140,7 +140,7 @@ export async function deleteProduct(id: string, actor?: OperationActor) {
 
 // ============================ INSUMOS ============================
 
-export { listInsumos, createInsumo, updateInsumo, deleteInsumo } from './insumo.service.js';
+export { listInsumos, createInsumo, updateInsumo, deleteInsumo, getUnitCorrection, correctInsumoUnit } from './insumo.service.js';
 
 // ============================ RECIPES ============================
 
@@ -172,8 +172,8 @@ async function ingredientData(tx: Prisma.TransactionClient, ingredients: Ingredi
     if (insumo && insumo.unit !== item.unit) throw new AppError('La unidad del ingrediente no coincide con el insumo.', 409, 'INSUMO_UNIT_MISMATCH');
   }
   return ingredients.map((i) => ({ id: randomUUID(), insumoId: i.insumoId && valid.has(i.insumoId) ? i.insumoId : null,
-    insumoName: insumos.find((ins) => ins.id === i.insumoId)?.name ?? i.insumoName, quantity: i.unit==='Porción'?roundPortion(i.quantity):round2(i.quantity), unit: i.unit,
-    costPerUnit: i.unit==='Porción'?roundPortion(i.costPerUnit):round2(i.costPerUnit), subtotalCost: round2(i.subtotalCost) }));
+    insumoName: insumos.find((ins) => ins.id === i.insumoId)?.name ?? i.insumoName, quantity: round4(i.quantity), unit: i.unit,
+    costPerUnit: round4(i.costPerUnit), subtotalCost: round2(i.subtotalCost) }));
 }
 
 async function resolveRecipeProduct(tx: Prisma.TransactionClient, data: {

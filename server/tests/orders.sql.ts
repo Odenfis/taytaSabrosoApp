@@ -282,6 +282,27 @@ await check('despacho con receta y devolución se registran una sola vez tras re
   assert.equal(Number((await prisma.insumo.findUniqueOrThrow({ where: { id: ingredient.id } })).currentStock), 100);
   assert.equal(await prisma.kardexMovement.count({ where: { type: 'ENTRADA_DEVOLUCION_VENTA_POS' } }), returnsBefore + 1);
 });
+await check('repetir un plato ya despachado abre una línea por enviar y descuenta sus insumos', async () => {
+  const stock = async () => Number((await prisma.insumo.findUniqueOrThrow({ where: { id: ingredient.id } })).currentStock);
+  const lines = async (orderId: string) => (await prisma.orderItem.findMany({ where: { orderId } })).map((i) => [i.status, Number(i.quantity)]).sort();
+  const start = await stock();
+  const order = await withItem(); const first = order.items[0].id; await orders.sendToKitchen(order.id); assert.equal(await stock(), start - 1);
+  // Desde el menú: dos veces, se acumulan en la misma línea por enviar.
+  await orders.addItemToOrder(order.id, { productId: product.id }); await orders.addItemToOrder(order.id, { productId: product.id });
+  assert.deepEqual(await lines(order.id), [['agregado', 2], ['en_cocina', 1]]);
+  await assert.rejects(orders.markTableForBilling('test-table'), (e: any) => e.code === 'PENDING_KITCHEN');
+  await orders.sendToKitchen(order.id); await orders.sendToKitchen(order.id); assert.equal(await stock(), start - 3);
+  // Desde «+»: el reintento no duplica y la línea nueva conserva el id de la operación.
+  const plus = id(); await orders.updateItemQuantity(order.id, first, 1, plus); await orders.updateItemQuantity(order.id, first, 1, plus);
+  assert.equal(Number((await prisma.orderItem.findUniqueOrThrow({ where: { id: plus } })).quantity), 1);
+  await orders.updateItemQuantity(order.id, first, 1, id());
+  assert.equal(Number((await prisma.orderItem.findUniqueOrThrow({ where: { id: plus } })).quantity), 2);
+  // Quitar lo que no se envió no devuelve stock; quitar lo enviado sí.
+  await orders.updateItemQuantity(order.id, plus, -1, id()); assert.equal(await stock(), start - 3);
+  const sent: any = await orders.sendToKitchen(order.id); assert.equal(await stock(), start - 4); assert.equal(Number(sent.order.total), 20);
+  await orders.removeItemFromOrder(order.id, plus); assert.equal(await stock(), start - 3);
+  await free(order.id); assert.equal(await stock(), start); await assertFree();
+});
 await check('pedidos cobrados rechazan borrar, cantidad y notas sin tocar caja o stock', async () => {
   const order = await withItem(); await orders.sendToKitchen(order.id);
   await orders.payTable('test-table', { paymentMethod: 'Efectivo', amountReceived: 20 });

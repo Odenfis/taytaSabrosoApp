@@ -1,3 +1,4 @@
+import { unitCostText } from '../lib/format';
 import { NumericInput } from './NumericInput';
 import { insumoSelectable } from '../lib/insumoCatalog';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
@@ -113,7 +114,7 @@ export const RecipesScreen: React.FC = () => {
         if (found) {
           item.insumoName = found.name;
           item.unit = found.unit;
-          item.costPerUnit = +found.costPerUnit.toFixed(found.unit==='Porción'?4:2);
+          item.costPerUnit = +found.costPerUnit.toFixed(4);
         }
       }
 
@@ -162,8 +163,8 @@ export const RecipesScreen: React.FC = () => {
     const validIngredients = ingredients.filter((ing) => ing.insumoId && ing.quantity > 0);
     const price = +(parseFloat(salePrice) || 1).toFixed(2);
     const normalizedIngredients = validIngredients.map((ing) => {
-      const qty = +(parseFloat(ing.quantity as any) || 0).toFixed(ing.unit==='Porción'?4:2);
-      const cost = +(parseFloat(ing.costPerUnit as any) || 0).toFixed(ing.unit==='Porción'?4:2);
+      const qty = +(parseFloat(ing.quantity as any) || 0).toFixed(4);
+      const cost = +(parseFloat(ing.costPerUnit as any) || 0).toFixed(4);
       return { ...ing, quantity: qty, costPerUnit: cost, subtotalCost: +(qty * cost).toFixed(2) };
     });
     const totalCost = +normalizedIngredients.reduce((s, i) => s + i.subtotalCost, 0).toFixed(2);
@@ -460,10 +461,10 @@ export const RecipesScreen: React.FC = () => {
                               {ing.insumoName}
                             </td>
                             <td className="p-3 text-right font-mono font-bold">
-                              {ing.unit==='Porción'?Number(ing.quantity):Number(ing.quantity).toFixed(2)} {ing.unit}
+                              {unitCostText(ing.quantity)} {ing.unit}
                             </td>
                             <td className="p-3 text-right font-mono text-ink-muted-2">
-                              S/ {ing.costPerUnit.toFixed(2)} / {ing.unit}
+                              S/ {unitCostText(ing.costPerUnit)} / {ing.unit}
                             </td>
                             <td className="p-3 text-right font-mono font-bold text-ink-strong">
                               S/ {ing.subtotalCost.toFixed(2)}
@@ -655,7 +656,7 @@ export const RecipesScreen: React.FC = () => {
                           <option value="">Seleccionar insumo de almacén...</option>
                           {insumos.filter(insumoSelectable).filter((i) => i.companyId === 'ambas' || i.companyId === targetCompany).map((i) => (
                             <option key={i.id} value={i.id}>
-                              {i.name} (S/ {i.costPerUnit.toFixed(2)}/{i.unit})
+                              {i.name} (S/ {unitCostText(i.costPerUnit)}/{i.unit})
                             </option>
                           ))}
                         </select>
@@ -664,8 +665,8 @@ export const RecipesScreen: React.FC = () => {
                       <div className="w-20">
                         <NumericInput
                           type="number"
-                          step={ing.unit==='Porción'?"0.0001":"0.01"}
-                          min={ing.unit==='Porción'?"0.0001":"0.01"}
+                          step="0.0001"
+                          min="0.0001"
                           placeholder="Cant."
                           value={ing.quantity}
                           onChange={(e) => handleIngredientChange(idx, 'quantity', e.target.value)}

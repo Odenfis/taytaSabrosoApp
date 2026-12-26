@@ -1,4 +1,5 @@
 import { notifyInventoryAfterCommit, inventoryTransaction, lockInsumos, assertInsumoCompany } from '../lib/inventory.js';
+import { round4 } from '../lib/unit-correction.js';
 import { randomUUID } from 'node:crypto';
 import { AppError, plain, round2, toNum } from '../lib/utils.js';
 import { prisma } from '../lib/prisma.js';
@@ -21,6 +22,8 @@ export async function addKardexAdjustment(input: {
   quantity: number;
   type: 'AJUSTE_MERMA' | 'ENTRADA_COMPRA';
   reason: string;
+  /** Unidad que vio quien registró el ajuste; protege los pendientes offline. */
+  unit?: string;
   companyId?: string;
   clientOpId?: string;
 }, actor?: OperationActor) {
@@ -40,6 +43,10 @@ export async function addKardexAdjustment(input: {
     const insumo = await tx.insumo.findFirst({ where: { id: input.insumoId, isDeleted: false } });
     if (!insumo) throw new AppError('El insumo fue eliminado o no existe.', 409, 'INSUMO_DELETED');
     assertInsumoCompany(insumo.companyId, input.companyId);
+    if (input.unit !== undefined ? input.unit !== insumo.unit
+      : actor?.offline && await tx.kardexMovement.count({ where: { insumoId: insumo.id, type: 'CORRECCION_UNIDAD' } }) > 0) {
+      throw new AppError(`La unidad de ${insumo.name} se corrigió a ${insumo.unit}. Revise la cantidad y registre el ajuste de nuevo.`, 409, 'INSUMO_UNIT_MISMATCH');
+    }
 
     // Idempotencia: reintentos con el mismo clientOpId devuelven el movimiento existente.
     if (input.clientOpId) {
@@ -54,7 +61,7 @@ export async function addKardexAdjustment(input: {
     const stockBefore = toNum(insumo.currentStock);
     const stockDelta =
       input.type === 'AJUSTE_MERMA' ? -Math.abs(input.quantity) : Math.abs(input.quantity);
-    const stockAfter = insumo.unit==='Porción'?Math.round((stockBefore+stockDelta)*10000)/10000:round2(stockBefore + stockDelta);
+    const stockAfter = round4(stockBefore + stockDelta);
     const unitCost = toNum(insumo.costPerUnit);
     const totalCost = round2(Math.abs(input.quantity) * unitCost);
 

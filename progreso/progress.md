@@ -1,3 +1,45 @@
+## 2026-12-26 — Entrega preparada: unidades y platos repetidos
+
+Reúne los dos cambios de abajo. Guía: `deploy/client/ACTUALIZACION-UNIDADES.md`. Sin migraciones: el cliente sigue en 23.
+
+- El `Dockerfile` copia uno por uno los archivos compartidos entre servidor y cliente; faltaba `unit-correction.ts` y la construcción habría fallado en el equipo del cliente. Si se comparte otro archivo de `server/src/lib` con `src/`, hay que añadirlo allí.
+- Validación de la entrega: imagen Docker construida (23 migraciones y pantalla nueva dentro), suites SQL de pedidos con recorrido de roles en Chrome, productos y transformaciones.
+- `test:users:sql` falla en `user-management.sql.ts:146`, igual que en `432ac71`: espera `SHIFT_ID_CONFLICT` y recibe `COMPANY_NOT_FOUND` (la operación se rechaza igual). Lo que sigue a esa línea no se ejecutó. Falta actualizar la prueba.
+- **Pendiente:** ejecutar `actualizar-cliente.bat` en el cliente y seguir la aceptación de la guía.
+
+## 2026-12-26 — Platos repetidos después de enviar a cocina
+
+Agregar otra unidad de un plato ya despachado (desde el menú o con «+») sumaba a la línea `en_cocina`, y el siguiente envío no descontaba sus insumos. Ahora las unidades nuevas abren una línea `agregado` propia, con el precio que ya tenía la comanda, y se descuentan al enviarlas. El cobro queda bloqueado hasta despacharlas, como con cualquier plato pendiente.
+
+- Servidor: `addItemToOrder` y `updateItemQuantity` (`order.service.ts`). La línea creada con «+» usa el `clientOpId` como id, igual que el equipo. Sin migración.
+- Cliente: misma regla en `src/lib/orderItems.ts`. El descuento local al enviar cuenta solo lo pendiente (antes volvía a restar toda la comanda hasta sincronizar). La comanda muestra lo pendiente al final.
+- Un plato repetido aparece en dos líneas en la comanda y en la cuenta; el total no cambia.
+- No se corrige el stock de ventas anteriores: requiere conteo físico y ajuste de Kardex.
+- Validación: suite SQL de pedidos con un escenario nuevo, recorrido en Chrome (menú, «+», «−» y segundo envío), 108 pruebas de servidor y 108 de frontend, TypeScript y compilación. No se probó el recorrido offline en navegador.
+
+## 2026-12-26 — Corregir la unidad de medida de un insumo ya usado
+
+Pedido del usuario: corregir el error humano de crear un insumo con la unidad equivocada cuando ya tiene platos. Decisiones: solo Administrador (el global si es compartido) y conteo físico obligatorio si hubo ventas. Detalle en `insumos-edicion-baja.md`.
+
+**Verificado:** TypeScript, 108 pruebas del servidor y 105 del frontend, compilación, 26 escenarios SQL/HTTP de insumos (8 nuevos), suites SQL de pedidos, productos, transformaciones y vales, y recorrido en Chrome (claro/oscuro, 390 y 1366 px). Todo en bases aisladas. Sin migración.
+
+## 2026-12-10 — Cliente actualizado con categorías administrables (`432ac71`)
+
+El usuario informó que la actualización en el equipo del cliente (`D:\SistemaWeb\taytaSabrosoApp`) terminó **correctamente**: venía de `18d17c0` (22 migraciones) y ahora tiene `432ac71` con `0023_product_categories` aplicada.
+
+**Incidencias durante la entrega**
+- **Primera ejecución del `.bat`: «main no coincide con el commit validado».** El commit `432ac71` («update maestro categorias») solo estaba en la rama local `feature/facturacion-f3-f4` de la PC de desarrollo; `origin/main` seguía en `18d17c0`. El script se detuvo antes de construir o detener servicios, sin cambios en la instalación.
+- **`git push` desde el equipo del cliente: 403.** Ese equipo usa la cuenta de GitHub `UsqayPeru`, que solo tiene lectura sobre `Odenfis/taytaSabrosoApp`. Es lo esperado: el cliente solo descarga con `git pull`.
+- Solución: desde la PC de desarrollo, `main` avanzó por fast-forward a `432ac71` y se publicaron `main` y `feature/facturacion-f3-f4`. Luego el `.bat` se ejecutó con el hash completo.
+
+**Para próximas entregas**
+1. Integrar en `main` y hacer push **desde la PC de desarrollo**.
+2. Verificar en GitHub que `origin/main` contiene el commit.
+3. Pasar al `.bat` el hash completo de 40 caracteres.
+4. Nunca hacer push desde el equipo del cliente.
+
+**Estado:** cliente en `432ac71`, 23 migraciones, facturación electrónica sigue apagada. No se adjuntó la salida del `.bat` ni de `migrate status`; el usuario confirmó el resultado verbalmente. La PC de desarrollo quedó en la rama `main`.
+
 ## 2026-12-10 — Categorías de productos administrables (migración 0023)
 
 Pedido del usuario: el cliente quiere crear categorías nuevas. Antes eran cinco valores fijos en el código (`z.enum` del servidor, tipo `ProductCategory`, `PRODUCT_CATEGORIES` y una lista propia en Toma de pedido). En la base, `productos.categoria` y `recetas.categoria` siempre fueron texto sin CHECK ni FK.
@@ -42,7 +84,7 @@ Pedido del usuario: el cliente quiere crear categorías nuevas. Antes eran cinco
   - La categoría nueva aparece en el formulario y en las pestañas de Toma de pedido, filtrando sus productos.
   - Sin errores de página.
 
-**Para el cliente:** guía `deploy/client/ACTUALIZACION-CATEGORIAS.md`. Mismo `actualizar-cliente.bat` y respaldo; después, `migrate status` debe mostrar 23 migraciones. Para volver atrás basta la imagen anterior, porque la versión previa ignora la tabla nueva. Sin commit ni push hasta que el usuario lo indique.
+**Para el cliente:** guía `deploy/client/ACTUALIZACION-CATEGORIAS.md`. Mismo `actualizar-cliente.bat` y respaldo; después, `migrate status` debe mostrar 23 migraciones. Para volver atrás basta la imagen anterior, porque la versión previa ignora la tabla nueva.
 
 ## 2026-12-09 — Cliente actualizado a la primera versión (`18d17c0`)
 

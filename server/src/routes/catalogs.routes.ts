@@ -13,7 +13,7 @@ import { prisma } from '../lib/prisma.js';
 import * as master from '../services/master.service.js';
 import { recordClientOp, statusForError, type OpEntity } from '../lib/oplog.js';
 import type { Request } from 'express';
-import { createInsumoSchema, updateInsumoSchema } from '../services/insumo.service.js';
+import { correctUnitSchema, createInsumoSchema, updateInsumoSchema } from '../services/insumo.service.js';
 import { createProductSchema, updateProductSchema } from '../services/product.service.js';
 import * as productCategories from '../services/product-category.service.js';
 import { TAYTA_PHYSICAL_PREFIXES } from '../lib/taytaTableLayout.js';
@@ -266,6 +266,29 @@ router.delete('/insumos/:id', async (req, res, next) => {
     const created = await master.deleteInsumo(id, query.expectedVersion, req.auth?.user.assignedCompanyId ?? req.auth?.user.companyId, operationActor(req));
     op.ok(created);
     res.json(created);
+  } catch (err) {
+    op.fail(err);
+    next(err);
+  }
+});
+
+router.get('/insumos/:id/unit-correction', async (req, res, next) => {
+  try {
+    const { id } = idParam.parse(req.params);
+    res.json(await master.getUnitCorrection(id, req.auth?.user.assignedCompanyId ?? req.auth?.user.companyId));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/insumos/:id/unit-correction', async (req, res, next) => {
+  const op = oplog(req, 'insumo', 'corregir_unidad_insumo');
+  try {
+    const { id } = idParam.parse(req.params);
+    const body = correctUnitSchema.parse(req.body);
+    const corrected = await master.correctInsumoUnit(id, body, req.auth?.user.assignedCompanyId ?? req.auth?.user.companyId, operationActor(req));
+    op.ok(corrected);
+    res.json(corrected);
   } catch (err) {
     op.fail(err);
     next(err);

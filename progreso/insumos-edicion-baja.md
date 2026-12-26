@@ -64,3 +64,21 @@ npm run test:products:sql --prefix server
 ```
 
 Para repetir revisión visual aislada, ejecutar en terminal interactiva `npm run test:insumos:sql --prefix server -- --browser`; PIN temporal 9876, puerto 4310. `fin` y Enter cierra y elimina la base. No usar seeds para activar esta mejora; basta el nuevo código/build y recargar las terminales.
+
+## Corregir unidad de un insumo ya usado (2026-12-26)
+
+**Kardex & Stock → Acciones → Corregir unidad** (también desde el campo bloqueado de «Editar insumo»). La edición normal sigue bloqueando la unidad.
+
+- Permiso `inventory.correct_unit`: solo Administrador. Si el insumo es compartido, solo el administrador global.
+- Para platos, stock y costo se elige por separado si los números ya estaban bien o hay que convertirlos. Factor automático en kg↔g y L↔ml; en los demás casos se indica la equivalencia. Todo valor calculado se puede ajustar.
+- Con ventas registradas (o stock negativo) el conteo físico es obligatorio.
+- Se aplica en una sola transacción: insumo, líneas y costo de fichas activas, dos movimientos `CORRECCION_UNIDAD` y auditoría. No cambian precios de venta, compras, ventas ni Kardex anteriores. Sin migración.
+- Las líneas del insumo en las fichas pasan a usar el costo por unidad confirmado en la pantalla.
+- Solo en línea y sin operaciones pendientes en el equipo. Se rechaza si el insumo o sus fichas cambiaron durante la revisión, o si está en una ficha activa de Transformaciones.
+- Un ajuste offline preparado con la unidad anterior queda para revisión y no descuenta stock.
+
+**Precisión:** cantidades, stock y costo unitario usan cuatro decimales en todas las unidades (antes dos, salvo Porción). Los importes en soles siguen con dos.
+
+API: `GET/POST /api/catalogs/insumos/:id/unit-correction`. Cálculo compartido en `server/src/lib/unit-correction.ts`.
+
+**Corregido el 2026-12-26:** repetir un plato ya despachado no descontaba sus insumos. Ver `progress.md`.

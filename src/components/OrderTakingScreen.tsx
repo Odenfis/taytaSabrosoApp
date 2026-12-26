@@ -63,7 +63,8 @@ export const OrderTakingScreen: React.FC = () => {
     });
   }, [products, effectiveCategory, searchQuery, currentTable?.companyId]);
 
-  const orderItems = currentOrder?.items || [];
+  // Lo pendiente de enviar siempre al final: un plato repetido ocupa dos líneas.
+  const orderItems = [...(currentOrder?.items || [])].sort((a, b) => Number(a.status === 'agregado') - Number(b.status === 'agregado'));
   const totalItemCount = orderItems.reduce((acc, item) => acc + item.quantity, 0);
 
   return (

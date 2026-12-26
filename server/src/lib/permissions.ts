@@ -7,7 +7,7 @@ export const POS_PERMISSIONS = [
   'tables.read', 'tables.manage', 'orders.read', 'orders.modify', 'orders.dispatch', 'orders.mark_for_billing',
   'payments.read', 'payments.collect', 'payments.correct', 'fiscal.correct',
   'cash.read', 'cash.manual', 'cash.close',
-  'purchases.read', 'purchases.manage', 'inventory.read', 'inventory.manage',
+  'purchases.read', 'purchases.manage', 'inventory.read', 'inventory.manage', 'inventory.correct_unit',
   'products.sale_read', 'products.manage', 'recipes.manage',
   'envelopes.manage', 'banks.manage', 'reports.financial', 'users.manage', 'security.manage', 'company.read', 'printers.read', 'printers.manage',
 ] as const;

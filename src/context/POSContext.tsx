@@ -1,4 +1,5 @@
 import { hasPermission, type PosPermission } from '../../server/src/lib/permissions';
+import { changeQuantity, dispatchedLine, pendingLine } from '../lib/orderItems';
 import { canOpenScreen } from '../lib/screenAccess';
 import { initializeProvenanceReview, requiresProvenanceReview } from '../lib/offlineProvenance';
 import { sessionCacheScope, readSessionCache, writeSessionCache } from '../lib/sessionCache';
@@ -46,6 +47,7 @@ import {
 } from '../types';
 import { apiClient, ApiError, getAuthToken, storeAuthToken, clearAuthToken, AUTH_REQUIRED_EVENT } from '../lib/api';
 import { getTerminalIdentity } from '../lib/terminal';
+import type { UnitCorrectionBody } from '../lib/unitCorrection';
 import { type InsumoDraft, isInventoryDependencyIssue, isInsumoOp, insumoIdOf, insumoPending, stageInsumo, stageInsumoDelete, overlayInsumos as mergeInsumos,
   persistInsumoQueue, markInsumoIssue, insumoIsSending, INSUMO_QUEUE_EVENT } from '../lib/insumoCatalog';
 import { releaseOrderTable, resolvePendingReferences, settleOpening, stageOrderOperation, updateOpeningItems } from '../lib/orderLifecycle';
@@ -123,6 +125,7 @@ import {
   type ProductChangedEvent,
 } from '../lib/realtime';
 import { round2 } from '../lib/format';
+import { round4 } from '../../server/src/lib/unit-correction';
 import {
   COMPANIES,
   INITIAL_PRODUCTS,
@@ -275,6 +278,8 @@ interface POSContextType {
   saveRecipe: (recipe: Recipe) => Promise<'saved' | 'queued'>;
   addInsumo: (insumo: Omit<Insumo, 'id' | 'code'>) => Promise<'saved' | 'queued'>;
   saveInsumo: (draft: InsumoDraft, original?: Insumo, id?: string) => Promise<'saved' | 'queued'>;
+  /** Solo en línea y sin pendientes: la vista previa debe reflejar el servidor. */
+  correctInsumoUnit: (id: string, body: UnitCorrectionBody) => Promise<void>;
   deleteInsumo: (insumo: Insumo) => Promise<'saved' | 'queued'>;
   resolveInsumoConflict: (id: string, choice: 'server' | 'local') => Promise<void>;
   discardInventoryDependency: (clientOpId: string) => Promise<void>;
@@ -2060,7 +2065,7 @@ export const POSProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const recipe = matchingRecipe<Recipe>(recipes, order.companyId, item);
       if (recipe && recipe.ingredients.length > 0) {
         recipe.ingredients.forEach((ing) => {
-          const qtyNeeded = +(ing.quantity * item.quantity).toFixed(ing.unit==='Porción'?4:3);
+          const qtyNeeded = +(ing.quantity * item.quantity).toFixed(4);
           stockDeductions[ing.insumoId] =
             (stockDeductions[ing.insumoId] || 0) + qtyNeeded;
 
@@ -2083,7 +2088,7 @@ export const POSProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             unitCost: cost,
             totalCost: +(qtyNeeded * cost).toFixed(2),
             stockBefore: currentStock,
-            stockAfter: +(currentStock - qtyNeeded).toFixed(ing.unit==='Porción'?4:2),
+            stockAfter: +(currentStock - qtyNeeded).toFixed(4),
             notes: `Consumo automático según Ficha Técnica (${recipe.productName})`,
           });
         });
@@ -2098,7 +2103,7 @@ export const POSProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       setInsumos((prev) =>
         prev.map((ins) => {
           if (stockDeductions[ins.id]) {
-            const newStock = +(ins.currentStock - stockDeductions[ins.id]).toFixed(ins.unit==='Porción'?4:2);
+            const newStock = +(ins.currentStock - stockDeductions[ins.id]).toFixed(4);
             return {
               ...ins,
               currentStock: newStock,
@@ -2355,14 +2360,18 @@ export const POSProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       return;
     }
 
-    const existingIndex = currentOrder.items.findIndex(
-      (item) => item.productId === product.id && (item.notes || '') === (notes || '')
-    );
+    const existing = pendingLine(currentOrder.items, product.id, notes);
+    const dispatched = dispatchedLine(currentOrder.items, product.id, notes);
+    if (!existing && dispatched) {
+      // Repetir un plato ya enviado equivale a su botón «+»: abre una línea por enviar.
+      updateItemQuantity(tableId, dispatched.id, 1);
+      return;
+    }
 
     let updatedItems: OrderItem[];
-    if (existingIndex > -1) {
-      updatedItems = currentOrder.items.map((item, idx) =>
-        idx === existingIndex ? { ...item, quantity: item.quantity + 1 } : item
+    if (existing) {
+      updatedItems = currentOrder.items.map((item) =>
+        item === existing ? { ...item, quantity: item.quantity + 1 } : item
       );
     } else {
       const newItem: OrderItem = {
@@ -2500,22 +2509,15 @@ export const POSProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       }
     }
 
-    const updatedItems = currentOrder.items
-      .map((item) => {
-        if (item.id === itemId) {
-          const newQty = item.quantity + delta;
-          return newQty > 0 ? { ...item, quantity: newQty } : null;
-        }
-        return item;
-      })
-      .filter(Boolean) as OrderItem[];
+    const mutationId = newUuid();
+    const updatedItems = changeQuantity(currentOrder.items, itemId, delta, mutationId,
+      new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
 
     const updatedOrder = recalculateOrder({
       ...currentOrder,
       items: updatedItems,
     });
 
-    const mutationId = newUuid();
     const orderId = table.currentOrderId;
     if (!orderId.startsWith('order-tmp-')) {
       try { stageOrderOperation({ clientOpId: mutationId, entity: 'orderItem', op: 'updateItemQuantity', payload: { orderId, itemId, delta }, createdAt: new Date().toISOString() }); }
@@ -2785,7 +2787,8 @@ export const POSProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     );
 
     // Auto-deduct from Kardex on kitchen dispatch
-    deductIngredientsForOrder(updatedOrder, 'Despacho Cocina');
+    // Solo lo que falta enviar: lo ya despachado se descontó en su momento.
+    deductIngredientsForOrder({ ...currentOrder, items: currentOrder.items.filter((i) => i.status === 'agregado') }, 'Despacho Cocina');
 
     // Write-through (Fase E3): descuenta en el server + refresca coloniales (Kardex/insumos).
     // En modo offline la deducción local queda y la op se encola.
@@ -3371,7 +3374,7 @@ export const POSProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const effectiveUnitCost = item.quantity ? item.totalCost / item.quantity : 0;
       const existingInsumo = insumos.find((i) => i.id === item.insumoId);
       const stockBefore = existingInsumo ? existingInsumo.currentStock : 0;
-      const stockAfter = +(stockBefore + item.quantity).toFixed(item.unit==='Porción'?4:2);
+      const stockAfter = +(stockBefore + item.quantity).toFixed(4);
 
       return {
         id: `kdx-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
@@ -3406,12 +3409,12 @@ export const POSProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           const newTotalStock = ins.currentStock + itemPurchased.quantity;
           const weightedCost =
             ins.currentStock > 0 && newTotalStock > 0
-              ? +((totalOldCost + totalNewCost) / newTotalStock).toFixed(ins.unit==='Porción'?4:2)
+              ? +((totalOldCost + totalNewCost) / newTotalStock).toFixed(4)
               : (itemPurchased.quantity ? itemPurchased.totalCost / itemPurchased.quantity : 0);
 
           return {
             ...ins,
-            currentStock: +(ins.currentStock + itemPurchased.quantity).toFixed(ins.unit==='Porción'?4:2),
+            currentStock: +(ins.currentStock + itemPurchased.quantity).toFixed(4),
             costPerUnit: weightedCost,
             lastPurchaseDate: `Hoy ${timeStr}`,
           };
@@ -3563,8 +3566,8 @@ export const POSProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         if (!delta) return insumo;
         const revised = items.find((item) => item.insumoId === insumo.id);
         return { ...insumo, costPerUnit: insumo.currentStock > 0
-          ? +(insumo.costPerUnit + delta / insumo.currentStock).toFixed(insumo.unit==='Porción'?4:2)
-          : revised ? +(revised.totalCost / revised.quantity).toFixed(insumo.unit==='Porción'?4:2) : insumo.costPerUnit };
+          ? +(insumo.costPerUnit + delta / insumo.currentStock).toFixed(4)
+          : revised && revised.unit === insumo.unit ? +(revised.totalCost / revised.quantity).toFixed(4) : insumo.costPerUnit };
       }));
       setKardexMovements((prev) => {
         const used = new Set<string>();
@@ -3588,7 +3591,7 @@ export const POSProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         const cost = added.reduce((sum, item) => sum + item.totalCost, 0);
         const stock = insumo.currentStock + quantity;
         return { ...insumo, currentStock: stock,
-          costPerUnit: insumo.currentStock > 0 && stock > 0 ? +((insumo.currentStock * insumo.costPerUnit + cost) / stock).toFixed(insumo.unit==='Porción'?4:2) : +(cost / quantity).toFixed(insumo.unit==='Porción'?4:2) };
+          costPerUnit: insumo.currentStock > 0 && stock > 0 ? +((insumo.currentStock * insumo.costPerUnit + cost) / stock).toFixed(4) : +(cost / quantity).toFixed(4) };
       }));
       setKardexMovements((prev) => [...items.map((item, index) => {
         const insumo = insumos.find((row) => row.id === item.insumoId);
@@ -4213,7 +4216,7 @@ Doble Alto: PEDIDO EXPRESS #8841
     const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const stockBefore = insumo.currentStock;
     const stockDelta = type === 'AJUSTE_MERMA' ? -Math.abs(quantity) : Math.abs(quantity);
-    const stockAfter = +(stockBefore + stockDelta).toFixed(insumo.unit==='Porción'?4:2);
+    const stockAfter = +(stockBefore + stockDelta).toFixed(4);
     const totalCost = +(Math.abs(quantity) * insumo.costPerUnit).toFixed(2);
 
     const compId: CompanyId =
@@ -4258,6 +4261,7 @@ Doble Alto: PEDIDO EXPRESS #8841
         insumoId,
         type,
         reason,
+        unit: insumo.unit,
         quantity: stockDelta,
         clientOpId,
       },
@@ -4267,6 +4271,7 @@ Doble Alto: PEDIDO EXPRESS #8841
           insumoId,
           type,
           reason,
+          unit: insumo.unit,
           quantity: stockDelta,
           clientOpId,
         });
@@ -4297,8 +4302,8 @@ Doble Alto: PEDIDO EXPRESS #8841
     const normalized: Recipe = { ...recipe, productId: stableProductId, productName: data.name,
       salePrice: data.price, totalCost: round2(recipe.totalCost),
       theoreticalFoodCostPct: round2(recipe.totalCost / data.price * 100),
-      ingredients: recipe.ingredients.map((i) => ({ ...i, quantity: i.unit==='Porción'?Number(Number(i.quantity).toFixed(4)):round2(Number(i.quantity)),
-        costPerUnit: i.unit==='Porción'?Number(Number(i.costPerUnit).toFixed(4)):round2(Number(i.costPerUnit)), subtotalCost: round2(Number(i.subtotalCost)) })) };
+      ingredients: recipe.ingredients.map((i) => ({ ...i, quantity: round4(Number(i.quantity)),
+        costPerUnit: round4(Number(i.costPerUnit)), subtotalCost: round2(Number(i.subtotalCost)) })) };
     const body = { ...normalized, id: recipe.id, tempId: recipe.id,
       ingredients: normalized.ingredients.map((i) => ({ ...i, insumoId: i.insumoId || null })) };
     const queue = loadQueue();
@@ -4375,6 +4380,15 @@ Doble Alto: PEDIDO EXPRESS #8841
     const pending = stableId && loadQueue().find((op) => isInsumoOp(op) && insumoIdOf(op) === stableId);
     if (pending && !mayReplayPending(pending)) throw new Error('El cambio pendiente pertenece a otro usuario o necesita revisión.');
     return submitInsumoOperation(stageInsumo(draft, original, stableId));
+  };
+  const correctInsumoUnit = async (id: string, body: UnitCorrectionBody) => {
+    if (!can('inventory.correct_unit')) throw new ApiError('Su perfil no tiene permiso para esta acción.', 'FORBIDDEN', 403);
+    if (offlineState.isSimulatedOffline || !getAuthToken()) throw new Error('Necesita conexión para corregir la unidad.');
+    if (loadQueue().length) throw new Error('Este equipo tiene operaciones pendientes. Sincronícelas o revíselas antes de corregir la unidad.');
+    const dto = await apiClient.post<InsumoDTO>(`/catalogs/insumos/${encodeURIComponent(id)}/unit-correction`, {
+      ...body, ...(activeCompanyId === 'todas' ? {} : { companyId: activeCompanyId }) });
+    setInsumos((prev) => overlayInsumos([...prev.filter((i) => i.id !== dto.id), mapInsumo(dto)], prev));
+    await Promise.allSettled([refreshInsumos(), refreshKardex(), refreshProductCatalogRef.current()]);
   };
   const addInsumo = (draft: Omit<Insumo, 'id' | 'code'>) => saveInsumo(draft);
   const deleteInsumo = async (insumo: Insumo) => {
@@ -4675,6 +4689,7 @@ Doble Alto: PEDIDO EXPRESS #8841
         saveRecipe,
         addInsumo,
         saveInsumo,
+        correctInsumoUnit,
         deleteInsumo,
         resolveInsumoConflict,
         discardInventoryDependency,

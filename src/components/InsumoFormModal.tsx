@@ -7,7 +7,7 @@ import type { Insumo } from '../types';
 import { type InsumoDraft, insumoIsSending, insumoPending, insumoIdOf } from '../lib/insumoCatalog';
 import { uuid } from '../lib/productCatalog';
 
-export function InsumoFormModal({ original, onClose, onSaved }: { original?: Insumo; onClose: () => void; onSaved: (message: string) => void }) {
+export function InsumoFormModal({ original, onClose, onSaved, onCorrectUnit }: { onCorrectUnit?: () => void; original?: Insumo; onClose: () => void; onSaved: (message: string) => void }) {
   const { activeCompanyId, companies, saveInsumo } = usePOS();
   const [id] = useState(() => original?.id ?? uuid());
   const [draft, setDraft] = useState<InsumoDraft>(() => original ? { ...original } : {
@@ -47,6 +47,7 @@ export function InsumoFormModal({ original, onClose, onSaved }: { original?: Ins
           <div><label htmlFor="ins-min">Stock mínimo</label><NumericInput id="ins-min" type="number" min="0" max="99999999.9999" step="0.0001" required value={Number.isFinite(draft.minStock) ? draft.minStock : ''} onChange={(e) => set('minStock', e.target.value === '' ? NaN : Number(e.target.value))} className={input}/></div>
         </div>
         {original && <p className="text-xs text-ink-muted-2">Las existencias se modifican mediante compras, despachos y Ajuste / Merma.{!canEditBase && ' Unidad y costo inicial están protegidos porque el insumo tiene stock o referencias.'}</p>}
+        {original && !canEditBase && onCorrectUnit && <button type="button" className="text-sm text-ink-brand underline min-h-11" onClick={onCorrectUnit}>¿La unidad está mal? Corregir unidad</button>}
         {error && <p role="alert" className="text-sm text-ink-danger-2 border border-edge-danger-6 rounded-xl p-3">{error}</p>}
         <div className="flex flex-wrap justify-end gap-3 border-t border-edge-outline-2 pt-4"><button type="button" onClick={close} className={inventoryButton} disabled={saving}>Cancelar</button><button type="submit" disabled={saving || insumoIsSending(id)} className={inventoryPrimary}>{saving ? 'Guardando…' : 'Guardar insumo'}</button></div>
       </fieldset></form>

@@ -159,7 +159,7 @@ export const OFFLINE_ACTIONS: readonly OfflineAction[] = [
     method: 'POST', path: '/kardex/adjustments',
     body: {
       insumoId: 'payload.insumoId', quantity: 'payload.quantity', type: 'payload.type',
-      reason: 'payload.reason', companyId: 'payload.companyId', clientOpId: 'op.clientOpId',
+      reason: 'payload.reason', unit: 'payload.unit', companyId: 'payload.companyId', clientOpId: 'op.clientOpId',
     },
   }]),
   action('cash.switchShift', 'operations', [{
@@ -257,6 +257,17 @@ export const OFFLINE_ACTIONS: readonly OfflineAction[] = [
   action('catalogs.deleteInsumo', 'catalogs', [{
     method: 'DELETE', path: '/insumos/:id',
     query: { expectedVersion: 'payload.expectedVersion' },
+    params: { id: 'payload.id' },
+  }]),
+  // Solo en línea: exige vista previa vigente. Se declara para que ninguna
+  // escritura quede fuera del contrato; la cola nunca la genera.
+  action('catalogs.correctInsumoUnit', 'catalogs', [{
+    method: 'POST', path: '/insumos/:id/unit-correction',
+    body: {
+      id: 'payload.correctionId', expectedVersion: 'payload.expectedVersion', unit: 'payload.unit', reason: 'payload.reason',
+      currentStock: 'payload.currentStock', minStock: 'payload.minStock', costPerUnit: 'payload.costPerUnit',
+      physicalCount: 'payload.physicalCount', ingredients: 'payload.ingredients', companyId: 'payload.companyId',
+    },
     params: { id: 'payload.id' },
   }]),
   // La ficha se intenta como PATCH y, si el servidor responde 404, como POST.

@@ -594,10 +594,10 @@ export const PurchasesScreen: React.FC = () => {
                       }}><option value="">Insumo...</option>{insumos.filter((ins) => insumoSelectable(ins) && (ins.companyId === selectedPurchaseToRegularize.companyId || ins.companyId === 'ambas')).map((ins) => <option key={ins.id} value={ins.id}>{ins.name} ({ins.unit})</option>)}</select>
                       </label>
                       <label className="min-w-0 text-[11px] font-bold text-ink-muted-3" htmlFor={`reg-cantidad-${idx}`}>Cantidad
-                        <NumericInput id={`reg-cantidad-${idx}`} disabled={selectedPurchaseToRegularize.items.length > 0} type="number" min="0.01" step="0.01" value={item.quantity} className="mt-1 w-full min-w-0 bg-panel-30 border border-edge-outline rounded-lg px-2.5 py-2 text-[12px] text-ink-strong disabled:opacity-70" onChange={(e) => setRegItems((prev) => prev.map((row, index) => index === idx ? { ...row, quantity: Number(e.target.value), totalCost: lineTotal({ ...row, quantity: Number(e.target.value) }) } : row))} />
+                        <NumericInput id={`reg-cantidad-${idx}`} disabled={selectedPurchaseToRegularize.items.length > 0} type="number" min="0.0001" step="0.0001" value={item.quantity} className="mt-1 w-full min-w-0 bg-panel-30 border border-edge-outline rounded-lg px-2.5 py-2 text-[12px] text-ink-strong disabled:opacity-70" onChange={(e) => setRegItems((prev) => prev.map((row, index) => index === idx ? { ...row, quantity: Number(e.target.value), totalCost: lineTotal({ ...row, quantity: Number(e.target.value) }) } : row))} />
                       </label>
                       <label className="min-w-0 text-[11px] font-bold text-ink-muted-3" htmlFor={`reg-precio-${idx}`}>Precio unitario (S/)
-                        <NumericInput id={`reg-precio-${idx}`} type="number" min="0" step="0.01" value={item.unitCost} className="mt-1 w-full min-w-0 bg-panel-30 border border-edge-outline rounded-lg px-2.5 py-2 text-[12px] text-ink-strong" onChange={(e) => setRegItems((prev) => prev.map((row, index) => index === idx ? { ...row, unitCost: Number(e.target.value), totalCost: lineTotal({ ...row, unitCost: Number(e.target.value) }) } : row))} />
+                        <NumericInput id={`reg-precio-${idx}`} type="number" min="0" step="0.0001" value={item.unitCost} className="mt-1 w-full min-w-0 bg-panel-30 border border-edge-outline rounded-lg px-2.5 py-2 text-[12px] text-ink-strong" onChange={(e) => setRegItems((prev) => prev.map((row, index) => index === idx ? { ...row, unitCost: Number(e.target.value), totalCost: lineTotal({ ...row, unitCost: Number(e.target.value) }) } : row))} />
                       </label>
                       <label className="min-w-0 text-[11px] font-bold text-ink-muted-3" htmlFor={`reg-descuento-${idx}`}>Descuento (S/)
                         <NumericInput id={`reg-descuento-${idx}`} type="number" min="0" step="0.01" value={item.discount ?? 0} className="mt-1 w-full min-w-0 bg-panel-30 border border-edge-outline rounded-lg px-2.5 py-2 text-[12px] text-ink-strong" onChange={(e) => setRegItems((prev) => prev.map((row, index) => index === idx ? { ...row, discount: Number(e.target.value), totalCost: lineTotal({ ...row, discount: Number(e.target.value) }) } : row))} />
@@ -964,8 +964,8 @@ export const PurchasesScreen: React.FC = () => {
                         <NumericInput
                           id={`purchase-cantidad-${idx}`}
                           type="number"
-                          step="0.1"
-                          min="0.1"
+                          step="0.0001"
+                          min="0.0001"
                           placeholder="Cant."
                           value={it.quantity}
                           onChange={(e) => handleItemChange(idx, 'quantity', e.target.value)}
@@ -977,7 +977,7 @@ export const PurchasesScreen: React.FC = () => {
                         <NumericInput
                           id={`purchase-precio-${idx}`}
                           type="number"
-                          step="0.01"
+                          step="0.0001"
                           min="0"
                           placeholder="Costo U."
                           value={it.unitCost}

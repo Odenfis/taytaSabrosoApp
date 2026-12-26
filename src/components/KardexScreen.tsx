@@ -4,6 +4,9 @@ import { useDialogFocus } from '../lib/useDialogFocus';
 import { TransformationsPanel } from './TransformationsPanel';
 import { loadQueue } from '../lib/offlineQueue';
 import type { PendingOp } from '../types';
+import { UnitCorrectionModal } from './UnitCorrectionModal';
+import { usePermission } from '../lib/usePermission';
+import { unitCostText } from '../lib/format';
 import { InsumoFormModal } from './InsumoFormModal';
 import { isInventoryDependencyIssue, insumoPending, insumoIdOf, insumoIsSending, insumoSelectable, INSUMO_QUEUE_EVENT } from '../lib/insumoCatalog';
 import { apiClient } from '../lib/api';
@@ -108,6 +111,8 @@ export const KardexScreen: React.FC = () => {
   const [adjustReason, setAdjustReason] = useState('');
 
   const [editing, setEditing] = useState<Insumo | undefined>();
+  const can = usePermission();
+  const [correcting, setCorrecting] = useState<Insumo | null>(null);
   const [deleting, setDeleting] = useState<Insumo | null>(null);
   const [actionError, setActionError] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
@@ -392,7 +397,7 @@ export const KardexScreen: React.FC = () => {
                           {ins.minStock} {ins.unit}
                         </td>
                         <td className="p-3 text-right font-mono text-ink-muted-2">
-                          S/ {ins.costPerUnit.toFixed(2)}
+                          S/ {unitCostText(ins.costPerUnit)}
                         </td>
                         <td className="p-3 text-right font-mono font-bold text-ink-gold">
                           S/ {valued.toFixed(2)}
@@ -493,7 +498,7 @@ export const KardexScreen: React.FC = () => {
                               ? 'Salida Venta POS'
                               : mov.type === 'AJUSTE_MERMA'
                               ? 'Ajuste / Merma'
-                              : mov.type === 'TRANSFORMACION_SALIDA' ? 'Salida transformación' : mov.type === 'TRANSFORMACION_ENTRADA' ? 'Entrada transformación' : 'Inventario Inicial'}
+                              : mov.type === 'CORRECCION_UNIDAD' ? 'Corrección de unidad' : mov.type === 'TRANSFORMACION_SALIDA' ? 'Salida transformación' : mov.type === 'TRANSFORMACION_ENTRADA' ? 'Entrada transformación' : 'Inventario Inicial'}
                           </span>
                         </td>
                         <td className="p-3 text-ink-muted-6 text-[12px] font-medium">
@@ -507,7 +512,7 @@ export const KardexScreen: React.FC = () => {
                           {isEntrada ? `+${mov.quantity}` : mov.quantity} {mov.unit}
                         </td>
                         <td className="p-3 text-right font-mono text-ink-muted-2">
-                          S/ {mov.unitCost.toFixed(2)}
+                          S/ {unitCostText(mov.unitCost)}
                         </td>
                         <td className="p-3 text-right font-mono font-bold text-ink-strong">
                           S/ {mov.totalCost.toFixed(2)}
@@ -534,6 +539,7 @@ export const KardexScreen: React.FC = () => {
         items={[
           { label: 'Ajuste / Merma', icon: 'tune', run: () => { setAdjustInsumoId(menuInsumo.id); setIsAdjustModalOpen(true); } },
           { label: 'Editar insumo', icon: 'edit', disabled: insumoIsSending(menuInsumo.id) || pending.some((p) => insumoIdOf(p) === menuInsumo.id && (p.conflict || p.op === 'deleteInsumo')), run: () => { setEditing({ ...menuInsumo }); setIsAddInsumoModalOpen(true); } },
+          ...(can('inventory.correct_unit') ? [{ label: 'Corregir unidad', icon: 'straighten', disabled: pending.some((p) => insumoIdOf(p) === menuInsumo.id), run: () => setCorrecting({ ...menuInsumo }) }] : []),
           { label: 'Eliminar insumo', icon: 'delete', danger: true, disabled: insumoIsSending(menuInsumo.id), run: () => { setDeleting({ ...menuInsumo }); setActionError(''); } },
         ]} />}
 
@@ -597,8 +603,8 @@ export const KardexScreen: React.FC = () => {
                   </label>
                   <NumericInput
                     type="number"
-                    step={insumos.find(i=>i.id===adjustInsumoId)?.unit==='Porción'?'0.0001':'0.01'}
-                    min={insumos.find(i=>i.id===adjustInsumoId)?.unit==='Porción'?'0.0001':'0.01'}
+                    step="0.0001"
+                    min="0.0001"
                     required
                     placeholder="Ej. 1.5"
                     value={adjustQty}
@@ -642,7 +648,8 @@ export const KardexScreen: React.FC = () => {
         </div>
       )}
 
-      {isAddInsumoModalOpen && <InsumoFormModal original={editing} onClose={() => setIsAddInsumoModalOpen(false)} onSaved={setNotice} />}
+      {isAddInsumoModalOpen && <InsumoFormModal original={editing} onClose={() => setIsAddInsumoModalOpen(false)} onSaved={setNotice} onCorrectUnit={editing && can('inventory.correct_unit') ? () => { setIsAddInsumoModalOpen(false); setCorrecting(editing); } : undefined} />}
+      {correcting && <UnitCorrectionModal insumo={correcting} onClose={() => setCorrecting(null)} onSaved={setNotice} />}
       {deleting && <div className="fixed inset-0 bg-surface-scrim z-50 flex items-center justify-center p-4"><section ref={deleteDialogRef} role="dialog" aria-modal="true" aria-label="Eliminar insumo" className="bg-panel-14 border border-edge-outline rounded-2xl p-5 w-full max-w-lg space-y-4">
         <h3 className="text-lg font-bold text-ink-brand flex items-center gap-3"><span aria-hidden="true" className="material-symbols-outlined">delete</span>Eliminar {deleting.name}</h3>
         <p>Este insumo dejará de estar disponible para nuevas operaciones. Su historial se conservará.</p>

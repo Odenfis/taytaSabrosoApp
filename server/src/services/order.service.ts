@@ -1,5 +1,5 @@
 import { lockCompanyCash } from '../lib/cash-lock.js';
-const roundPortion=(n:number)=>Math.round((n+Number.EPSILON)*10000)/10000;
+import { round4 } from '../lib/unit-correction.js';
 import { lockInsumos, requireActiveInsumos } from '../lib/inventory.js';
 import { randomUUID } from 'node:crypto';
 import { matchingRecipe } from '../lib/recipeMatch.js';
@@ -452,10 +452,10 @@ export async function addItemToOrder(orderId: string, input: { productId: string
     const notes = input.notes?.trim() || '';
     const { time } = nowParts();
 
-    // Merging idéntico a la demo: mismo producto + mismas notas -> incrementa cantidad.
-    const existingItem = order.items.find(
-      (i) => i.productId === product.id && (i.notes || '') === notes
-    );
+    // Mismo producto + mismas notas -> incrementa cantidad, solo si la línea sigue
+    // por enviar: una ya despachada no volvería a descontar insumos.
+    const sameLine = order.items.filter((i) => i.productId === product.id && (i.notes || '') === notes);
+    const existingItem = sameLine.find((i) => i.status === 'agregado');
 
     if (existingItem) {
       await tx.orderItem.update({
@@ -469,7 +469,7 @@ export async function addItemToOrder(orderId: string, input: { productId: string
           orderId: order.id,
           productId: product.id,
           name: product.name,
-          price: product.price,
+          price: sameLine[0]?.price ?? product.price, // La comanda conserva el precio ya ofrecido.
           quantity,
           notes: notes || null,
           status: 'agregado',
@@ -503,12 +503,14 @@ async function reverseKitchenForItems(
   if (!recipe || recipe.ingredients.length === 0) return;
 
   await lockInsumos(tx, recipe.ingredients.map((i) => i.insumoId));
+  // Una corrección de unidad pudo confirmarse mientras se esperaba el bloqueo.
+  recipe.ingredients = await tx.recipeIngredient.findMany({ where: { recipeId: recipe.id } });
   const { time, date, utc } = nowParts();
   const deductionByInsumo: Record<string, number> = {};
   const movements: Prisma.KardexMovementCreateManyInput[] = [];
 
   for (const ing of recipe.ingredients) {
-    const qtyRev = (ing.unit==='Porción'?roundPortion:round3)(toNum(ing.quantity) * qtyToReverse);
+    const qtyRev = round4(toNum(ing.quantity) * qtyToReverse);
     if (ing.insumoId) {
       deductionByInsumo[ing.insumoId] = (deductionByInsumo[ing.insumoId] || 0) + qtyRev;
     }
@@ -532,7 +534,7 @@ async function reverseKitchenForItems(
       unitCost: cost,
       totalCost: round2(qtyRev * cost),
       stockBefore: currentStock,
-      stockAfter: (ing.unit==='Porción'?roundPortion:round2)(currentStock + qtyRev),
+      stockAfter: round4(currentStock + qtyRev),
       notes: `Devolución automática según Ficha Técnica (${recipe.productName})`,
       clientOpId: randomUUID(),
     });
@@ -563,7 +565,7 @@ async function reverseKitchenForItems(
       if (!insumo) continue;
       await tx.insumo.update({
         where: { id: insumoId },
-        data: { currentStock: (insumo.unit==='Porción'?roundPortion:round2)(toNum(insumo.currentStock) + deductionByInsumo[insumoId]), version: { increment: 1 } },
+        data: { currentStock: round4(toNum(insumo.currentStock) + deductionByInsumo[insumoId]), version: { increment: 1 } },
       });
     }
   }
@@ -600,7 +602,15 @@ export async function updateItemQuantity(orderId: string, itemId: string, delta:
       if (order) await reverseKitchenForItems(tx, order, item, qtyToReverse);
     }
 
-    if (newQty <= 0) {
+    if (delta > 0 && item.status !== 'agregado') {
+      // Las unidades nuevas de un plato ya despachado van a una línea por enviar,
+      // para que el siguiente envío descuente sus insumos. Usa el identificador de
+      // la operación: el equipo ya muestra la línea con ese mismo id.
+      const pending = order.items.find((i) => i.status === 'agregado' && i.productId === item.productId && (i.notes || '') === (item.notes || ''));
+      if (pending) await tx.orderItem.update({ where: { id: pending.id }, data: { quantity: { increment: delta } } });
+      else await tx.orderItem.create({ data: { id: clientOpId ?? randomUUID(), orderId, productId: item.productId, name: item.name,
+        price: item.price, quantity: delta, notes: item.notes, status: 'agregado', addedAt: nowParts().time } });
+    } else if (newQty <= 0) {
       await tx.orderItem.delete({ where: { id: itemId } });
     } else {
       await tx.orderItem.update({ where: { id: itemId }, data: { quantity: newQty } });
@@ -688,6 +698,8 @@ export async function sendToKitchen(orderId: string, input?: { clientOpId?: stri
     const recipes = await tx.recipe.findMany({ where: { isDeleted: false }, include: { ingredients: true } });
     const selectedRecipes = pendingItems.map((item) => matchingRecipe(recipes, order.companyId, item)).filter((recipe) => !!recipe);
     await requireActiveInsumos(tx, selectedRecipes.flatMap((recipe) => recipe.ingredients.map((i) => i.insumoId)), order.companyId);
+    // Una corrección de unidad pudo confirmarse mientras se esperaba el bloqueo.
+    for (const recipe of new Set(selectedRecipes)) recipe.ingredients = await tx.recipeIngredient.findMany({ where: { recipeId: recipe.id } });
     const { time, date, utc } = nowParts();
 
     const movements: Prisma.KardexMovementCreateManyInput[] = [];
@@ -698,7 +710,7 @@ export async function sendToKitchen(orderId: string, input?: { clientOpId?: stri
       if (!recipe || recipe.ingredients.length === 0) continue;
 
       for (const ing of recipe.ingredients) {
-        const qtyNeeded = (ing.unit==='Porción'?roundPortion:round3)(toNum(ing.quantity) * toNum(item.quantity));
+        const qtyNeeded = round4(toNum(ing.quantity) * toNum(item.quantity));
         if (ing.insumoId) {
           deductionByInsumo[ing.insumoId] = (deductionByInsumo[ing.insumoId] || 0) + qtyNeeded;
         }
@@ -724,7 +736,7 @@ export async function sendToKitchen(orderId: string, input?: { clientOpId?: stri
           unitCost: cost,
           totalCost: round2(qtyNeeded * cost),
           stockBefore: currentStock,
-          stockAfter: (ing.unit==='Porción'?roundPortion:round2)(currentStock - qtyNeeded),
+          stockAfter: round4(currentStock - qtyNeeded),
           notes: `Consumo automático según Ficha Técnica (${recipe.productName})`,
           clientOpId: randomUUID(),
         });
@@ -754,7 +766,7 @@ export async function sendToKitchen(orderId: string, input?: { clientOpId?: stri
       for (const insumoId of Object.keys(deductionByInsumo)) {
         const insumo = await tx.insumo.findUnique({ where: { id: insumoId } });
         if (!insumo) continue;
-        const newStock = (insumo.unit==='Porción'?roundPortion:round2)(toNum(insumo.currentStock) - deductionByInsumo[insumoId]);
+        const newStock = round4(toNum(insumo.currentStock) - deductionByInsumo[insumoId]);
         await tx.insumo.update({ where: { id: insumoId }, data: { currentStock: newStock, version: { increment: 1 } } });
       }
     }
